@@ -17,6 +17,8 @@ const ROLE_MAX_CHARS = 160;     // 목록에 보여줄 역할 길이
 const DIR_MAX_ITEMS = 60;       // get_dir_summary 에 보여줄 최대 항목 수
 const FILE_MAX_SYMBOLS = 60;    // get_file_summary 에 보여줄 최대 심볼 수
 const ROOTS_TIMEOUT_MS = 2000;
+// 테스트 파일 (기능을 찾을 때는 대개 원본이 목적이므로 검색 순위를 낮춥니다)
+const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec|testkit)\.[^/]+$|_test\.(go|rs|py)$/;
 
 const textResult = (text) => ({ content: [{ type: 'text', text }] });
 
@@ -160,8 +162,9 @@ export function searchIndex(root, query, limit = 5) {
                 [e.keywords.join(' ').toLowerCase(), 5],
                 [(e.role || '').toLowerCase(), 2],
             ], terms);
-            // 파일을 폴더보다 약간 우선합니다(결국 읽을 것은 파일이므로).
-            return { e, score: score * (e.type === 'file' ? 1 : 0.8) };
+            // 파일을 폴더보다 약간 우선하고(결국 읽을 것은 파일이므로), 테스트 파일은 낮춥니다.
+            const weight = e.type === 'dir' ? 0.8 : TEST_FILE.test(e.path) ? 0.4 : 1;
+            return { e, score: score * weight };
         })
         .filter(r => r.score > 0)
         .sort((a, b) => b.score - a.score || a.e.path.localeCompare(b.e.path))

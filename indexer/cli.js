@@ -10,7 +10,7 @@
 // 순서: 파일 수집 → facts 추출 → 파일 요약 → 디렉터리 요약 → 개요 → search.json, meta.json
 import path from 'path';
 import { collectFiles } from './collect.js';
-import { extractFacts } from './extract.js';
+import { extractFacts, buildResolveContext } from './extract.js';
 import { checkModelServer, summarizeFile, summarizeDir, writeOverviewText, ModelUnavailableError } from './summarize.js';
 import { resolveTranscript, listSessions, analyzeSession, formatReport } from './measure.js';
 import * as store from './store.js';
@@ -43,6 +43,7 @@ const needsSummary = (record) => record.summary_hash !== record.hash || record.p
 
 function updateFacts(root, files) {
     const fileSet = new Set(files.map(f => f.path));
+    const context = buildResolveContext(files); // tsconfig/jsconfig의 paths 별칭
     const counts = { added: 0, changed: 0, unchanged: 0, removed: 0 };
     const records = new Map();
 
@@ -53,7 +54,7 @@ function updateFacts(root, files) {
         const record = {
             path: file.path,
             hash: file.hash,
-            facts: extractFacts(file.path, file.text, fileSet),
+            facts: extractFacts(file.path, file.text, fileSet, context),
             summary: previous?.summary ?? null,
             summary_hash: previous?.summary_hash ?? null,
             prompt_version: previous?.prompt_version ?? null,

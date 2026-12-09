@@ -61,7 +61,14 @@ export function collectFiles(root, extraExclude = []) {
         let stat;
         try { stat = fs.statSync(abs); } catch { continue; } // 삭제했지만 아직 커밋 전인 파일
         if (!stat.isFile()) continue;
-        if (stat.size > MAX_FILE_BYTES) { skipped.push({ path: rel, reason: '1MB 초과' }); continue; }
+        if (stat.size > MAX_FILE_BYTES) {
+            // 바이너리는 조용히 빼고, 큰 텍스트 파일만 제외 목록에 알립니다.
+            const head = Buffer.alloc(8000);
+            const fd = fs.openSync(abs, 'r');
+            try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
+            if (!isBinary(head)) skipped.push({ path: rel, reason: '1MB 초과' });
+            continue;
+        }
 
         const buffer = fs.readFileSync(abs);
         if (isBinary(buffer)) continue;

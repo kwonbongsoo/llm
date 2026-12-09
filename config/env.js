@@ -36,4 +36,4 @@ export const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
 // 코드 인덱서 설정
 export const INDEX_FILE_MAX_CHARS = Number(process.env.INDEX_FILE_MAX_CHARS) || 200000; // 넘으면 앞부분만 요약
 export const INDEX_MAX_TOKENS = Number(process.env.INDEX_MAX_TOKENS) || 600;            // 요약 1회 최대 출력 토큰
-export const INDEX_PROMPT_VERSION = process.env.INDEX_PROMPT_VERSION || 'v1';           // 바꾸면 전체 재요약 대상
+export const INDEX_PROMPT_VERSION = process.env.INDEX_PROMPT_VERSION || 'v2';           // 바꾸면 전체 재요약 대상 (v2: 키워드에 심볼 이름 대신 동의어)
