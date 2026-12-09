@@ -281,7 +281,7 @@ function writeSearchList(root, records, tree) {
     const list = [
         ...[...tree.keys()].filter(d => d !== '.').sort().map(dir => {
             const rec = store.readDirRecord(root, dir);
-            return { path: dir, type: 'dir', role: rec?.role ?? null, keywords: rec?.keywords ?? [], symbols: [] };
+            return { path: dir, type: 'dir', role: rec?.role ?? null, keywords: rec?.keywords ?? [], symbols: [], imports: [] };
         }),
         ...[...records.values()].sort((a, b) => a.path.localeCompare(b.path)).map(r => ({
             path: r.path,
@@ -289,6 +289,7 @@ function writeSearchList(root, records, tree) {
             role: r.summary?.role ?? null,
             keywords: r.summary?.keywords ?? [],
             symbols: r.facts.symbols.map(s => s.name),
+            imports: r.facts.imports, // 조회 때 "이 파일을 가져다 쓰는 파일"을 계산하는 데 씁니다
         })),
     ];
     store.writeSearchList(root, list);

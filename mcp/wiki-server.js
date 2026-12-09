@@ -1,5 +1,6 @@
-// 위키 검색 MCP 서버 (stdio)
+// 위키 검색 + 코드 인덱스 조회 MCP 서버 (stdio)
 // Claude Code 등 MCP를 지원하는 에이전트가 2_Wiki_Auto에 쌓인 문서를 검색하고 읽을 수 있게 합니다.
+// 코드 인덱스(<repo>/.index/) 조회 툴은 code-index.js에 있습니다.
 // 위키 서버(3000)나 모델 서버(8080)가 꺼져 있어도 동작합니다. 폴더의 파일을 직접 읽습니다.
 //
 // 토큰을 아끼기 위해 두 단계로 나눕니다.
@@ -14,6 +15,8 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { scoreFields, splitTerms } from './score.js';
+import { registerCodeIndexTools } from './code-index.js';
 
 // 어느 폴더에서 실행되든 이 프로젝트의 .env를 읽고, 상대 경로는 프로젝트 기준으로 해석합니다.
 const PROJECT_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,27 +51,15 @@ function listDocs() {
         .filter(Boolean);
 }
 
-const countOccurrences = (text, term) => text.split(term).length - 1;
-
 // 검색어를 공백으로 나눠, 제목 > 태그 > 핵심 요약 > 본문 > 원문 순으로 가중치를 줘서 점수를 매깁니다.
 function scoreDoc(doc, terms) {
-    const fields = [
+    return scoreFields([
         [doc.title.toLowerCase(), 8],
         [doc.tags.toLowerCase(), 5],
         [doc.summary.toLowerCase(), 3],
         [doc.body.toLowerCase(), 1],
         [doc.original.toLowerCase(), 0.5],
-    ];
-    let score = 0;
-    let matchedTerms = 0;
-    for (const term of terms) {
-        let termScore = 0;
-        for (const [text, weight] of fields) termScore += Math.min(countOccurrences(text, term), 5) * weight;
-        if (termScore > 0) matchedTerms++;
-        score += termScore;
-    }
-    // 검색어를 여러 개 맞힌 문서를 우선합니다.
-    return score * (matchedTerms / terms.length);
+    ], terms);
 }
 
 const textResult = (text) => ({ content: [{ type: 'text', text }] });
@@ -88,7 +79,7 @@ server.registerTool(
         },
     },
     async ({ query, limit = 5 }) => {
-        const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+        const terms = splitTerms(query);
         const docs = listDocs();
         if (terms.length === 0) return textResult('검색어가 비어 있습니다.');
 
@@ -130,5 +121,8 @@ server.registerTool(
         return textResult(`${doc.body}\n\n---\n\n## 원문\n\n${doc.original}`);
     }
 );
+
+// 코드 인덱스 조회 툴 (get_overview, get_dir_summary, get_file_summary, search_index)
+registerCodeIndexTools(server);
 
 await server.connect(new StdioServerTransport());

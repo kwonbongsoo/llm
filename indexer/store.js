@@ -41,7 +41,9 @@ export function findIndexRoot(startDir) {
  * (MCP 툴 입력을 그대로 경로에 쓰지 않기 위한 검사)
  */
 export function normalizeRel(root, rel) {
-    const abs = path.resolve(root, String(rel || '').replace(/^[/\\]+/, ''));
+    const input = String(rel || '').trim();
+    // 절대 경로는 그대로, 상대 경로는 앞의 슬래시를 떼고 레포 기준으로 해석합니다. ("/src/a.ts" → "src/a.ts")
+    const abs = path.isAbsolute(input) && !/^[/\\][^/\\]/.test(input) ? path.resolve(input) : path.resolve(root, input.replace(/^[/\\]+/, ''));
     const relative = path.relative(root, abs);
     if (relative.startsWith('..') || path.isAbsolute(relative)) return null;
     return toPosix(relative);
