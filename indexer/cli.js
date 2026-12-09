@@ -4,18 +4,27 @@
 //     레포를 인덱싱합니다. 바뀐 파일만 다시 처리하므로, 처음 실행이 곧 전체 인덱싱이고
 //     중간에 끊겨도 다시 실행하면 이어서 진행합니다.
 //     --facts-only : 모델 없이 코드에서 뽑는 정보(facts)만 갱신합니다.
+//   indexer measure ...
+//     Claude Code 세션 기록에서 토큰 사용량과 도구 사용을 합산합니다 (measure.js).
 //
 // 순서: 파일 수집 → facts 추출 → 파일 요약 → 디렉터리 요약 → 개요 → search.json, meta.json
 import path from 'path';
 import { collectFiles } from './collect.js';
 import { extractFacts } from './extract.js';
 import { checkModelServer, summarizeFile, summarizeDir, writeOverviewText, ModelUnavailableError } from './summarize.js';
+import { resolveTranscript, listSessions, analyzeSession, formatReport } from './measure.js';
 import * as store from './store.js';
 import { LLM_MODEL, INDEX_PROMPT_VERSION } from '../config/env.js';
 
 const USAGE = `사용법:
   indexer build [repo] [--facts-only]   레포를 인덱싱합니다 (기본: 현재 폴더)
-    --facts-only   모델 없이 코드에서 뽑는 정보만 갱신`;
+    --facts-only   모델 없이 코드에서 뽑는 정보만 갱신
+  indexer measure --list [repo]         이 레포에서 연 Claude Code 세션 목록 (최근 순)
+  indexer measure <세션> [세션2] [--files]
+                                        세션의 토큰 사용량과 도구 사용을 합산합니다.
+                                        두 개를 주면 나란히 비교합니다 (인덱스 없이 A, 있이 B).
+    <세션>      세션 ID, ID 앞부분(8자 이상), 또는 기록 파일(.jsonl) 경로
+    --files    읽은 파일 목록도 표시`;
 
 const ETA_FIRST = 50;   // 이 개수를 처리한 뒤 첫 예상 시간 출력
 const ETA_EVERY = 100;  // 이후 이 개수마다 다시 출력
@@ -352,11 +361,34 @@ async function build(repoArg = '.', { factsOnly = false } = {}) {
     log(`끝 (${formatDuration(Date.now() - startedAt)}). 요약이 남은 파일 ${pending}개${failed ? `, 실패 ${failed}개` : ''}`);
 }
 
+// ── measure ──────────────────────────────────────────────
+
+function measure(args, flags) {
+    if (flags.has('--list')) {
+        const { dir, sessions } = listSessions(args[0] ?? '.');
+        if (sessions.length === 0) { console.log(`세션 기록이 없습니다: ${dir}`); return; }
+        for (const s of sessions) {
+            const when = s.mtime.toLocaleString('sv-SE').slice(0, 16);
+            console.log(`${s.id}  ${when}  ${s.title.replace(/\s+/g, ' ').slice(0, 60)}`);
+        }
+        return;
+    }
+    if (args.length === 0) throw new Error('세션 ID나 기록 파일을 주세요. (목록: indexer measure --list)');
+
+    const stats = args.map(arg => {
+        const file = resolveTranscript(arg);
+        if (!file) throw new Error(`세션 기록을 찾을 수 없습니다: ${arg}`);
+        return analyzeSession(file);
+    });
+    console.log(formatReport(stats, { showFiles: flags.has('--files') }));
+}
+
 const [command, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter(a => a.startsWith('--')));
 const args = rest.filter(a => !a.startsWith('--'));
 try {
     if (command === 'build') await build(args[0], { factsOnly: flags.has('--facts-only') });
+    else if (command === 'measure') measure(args, flags);
     else { console.log(USAGE); process.exitCode = command ? 1 : 0; }
 } catch (err) {
     console.error(`[인덱서] 실패: ${err.message}`);
