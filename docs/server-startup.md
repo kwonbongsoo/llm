@@ -1,5 +1,7 @@
 # 서버 실행 가이드
 
+[← README](../README.md)
+
 로컬 LLM 서버(llama-server)와 위키 서버(Node)를 켜고, 확인하고, 끄는 방법입니다.
 
 ## 한눈에 보기
@@ -129,5 +131,8 @@ Invoke-RestMethod http://localhost:3000/wiki/session-activity -Method Post -Cont
 | 위키 서버가 바로 종료됨 | `.env`에 `PORT`, `OBSIDIAN_BASE_PATH`, `LLM_BASE_URL`, `LLM_MODEL`이 모두 있는지 |
 | 응답이 갑자기 느려짐 | `nvidia-smi`로 다른 프로그램이 VRAM을 쓰고 있는지 |
 | 위키 서버 창에 `[세션 정리] 실패`가 반복됨 | 모델 서버가 켜져 있는지. 켜지면 다음 재시도 때 정리됩니다 |
-| Claude Code 대화가 위키에 안 쌓임 | 세션이 조용해진 지 30분이 지났는지, `logs/claude-hook.log`에 실패 기록이 있는지 |
+| Claude Code 대화가 위키에 안 쌓임 | 두 서버(8080, 3000)가 켜져 있는지, 세션이 조용해진 지 30분이 지났는지, `logs/claude-hook.log`에 실패 기록이 있는지 |
+| 서버 로그에 `[세션 정리]`가 안 찍힘 | 세션이 조용해진 지 30분이 지났는지, `~/.claude/settings.json`의 훅 경로가 맞는지 |
+| 같은 세션을 처음부터 다시 정리하고 싶음 | `data/session-state.json`에서 해당 세션 항목을 지우고 서버 재시작 |
+| 쓸모없는 문서가 많이 쌓임 | `config/prompts.js`의 `SESSION_TOPIC_PROMPT` 판단 기준 |
 | `.env`나 코드를 바꿨는데 반영이 안 됨 | 위키 서버를 껐다 켰는지 |
