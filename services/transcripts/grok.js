@@ -7,16 +7,13 @@
 //   assistant    : content 는 문자열. 도구를 부르는 중간 메시지에는 tool_calls 가 있습니다.
 //   reasoning, tool_result, system : 읽지 않습니다.
 //
-// 같은 세션 폴더에 events.jsonl, updates.jsonl 같은 다른 .jsonl 도 있으므로 chat_history.jsonl 만 기록으로 봅니다.
+// 같은 세션 폴더에 events.jsonl, updates.jsonl 같은 다른 .jsonl 도 있지만 대화 기록은 chat_history.jsonl 입니다. (훅이 이 파일을 찾아 알립니다)
 // /compact 나 /rewind 를 쓰면 이 파일이 다시 쓰여 줄 수가 줄어들 수 있습니다.
 import fs from 'fs';
 import path from 'path';
 import { textOf, createTurnBuilder } from './util.js';
 
 export const label = 'Grok';
-
-const TRANSCRIPT_FILE = 'chat_history.jsonl';
-export const isTranscriptFile = (file) => path.basename(file) === TRANSCRIPT_FILE;
 
 // Claude Code 기록은 message 안에, 공용 형식은 role 에 내용이 있어서 구분됩니다.
 export const matches = (e) =>

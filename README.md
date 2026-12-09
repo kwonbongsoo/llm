@@ -70,7 +70,7 @@ AI가 "저번에 llama-server 어떻게 설정했지?" 같은 질문에 위키�
 |---|---|---|---|---|
 | 위키 검색, 코드 인덱스 조회 | 됨 | 됨 | 됨 | 됨 |
 | 요청한 내용을 위키에 저장 | 됨 | 됨 | 됨 | 됨 |
-| 대화를 위키로 자동 정리 | 훅 | 훅 (설정 공유) | 세션 폴더 감시 | 공용 형식 기록 |
+| 대화를 위키로 자동 정리 | 훅 | 훅 (설정 공유) | 훅 (따로 등록) | 알림 직접 전송 |
 
 연결 방법과 한계는 [다른 AI 도구에서 쓰기](docs/other-clients.md)에 있습니다.
 
@@ -81,8 +81,8 @@ AI가 "저번에 llama-server 어떻게 설정했지?" 같은 질문에 위키�
 llama-server :8080 ─────┤
    (Qwen4)              └─ 이 서버 :3000 ──→ Obsidian Vault
                               ▲   ▲   ▲
-   Claude Code·Grok 훅 ───────┘   │   └── VSCode Continue (채팅)
-   Codex 세션 폴더 감시      1_Raw_Inbox 폴더 감시
+   Claude Code·Grok·Codex 훅 ─┘   │   └── VSCode Continue (채팅)
+                    1_Raw_Inbox 폴더 감시
 ```
 
 `llama-server`는 공용 모델 서버이고, 이 서버는 그 모델로 저장할 가치를 판단하고 위키 문서를 만드는 역할만 합니다.
@@ -113,7 +113,7 @@ LLM_MODEL=qwen4
 대화를 위키로 쌓으려면 도구별로 한 가지가 더 필요합니다.
 
 - **Claude Code, Grok CLI:** 훅 등록. [설치 가이드 4단계](docs/setup.md#4단계--claude-code-훅-등록)를 따라 하세요. Grok은 Claude Code의 훅 설정을 그대로 읽습니다.
-- **Codex CLI:** `.env`에 `SESSION_WATCH_DIRS=codex=~/.codex/sessions` 추가. [다른 AI 도구에서 쓰기](docs/other-clients.md)를 참고하세요.
+- **Codex CLI:** `~/.codex/hooks.json`에 같은 훅을 등록합니다. [다른 AI 도구에서 쓰기](docs/other-clients.md)를 참고하세요.
 
 ## 문서
 

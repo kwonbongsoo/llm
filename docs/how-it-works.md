@@ -17,7 +17,7 @@ Claude Code 세션 종료 ─ SessionEnd 훅 ─┴→ POST /wiki/session-activi
 
 대화를 턴마다 저장하지 않고, **세션 단위로 모아서 주제별로 정리**합니다.
 
-> Codex처럼 훅이 없는 도구는 세션 기록 폴더를 감시해서 같은 방식으로 정리합니다. [다른 AI 도구에서 쓰기](other-clients.md)를 참고하세요.
+> Codex와 Grok도 같은 훅으로 알림을 보내 같은 방식으로 정리합니다. [다른 AI 도구에서 쓰기](other-clients.md)를 참고하세요.
 
 - **훅은 알림만 보냅니다.** 훅(`hooks/claude-stop-hook.js`)은 대화 내용이 아니라 세션 ID와 기록 파일 위치만 서버에 전달합니다.
 - **정리 시점은 서버가 정합니다.**

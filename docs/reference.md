@@ -16,7 +16,7 @@
 ```
 /
 ├── config/       환경 변수 및 AI 프롬프트 설정
-├── hooks/        세션 알림 훅 스크립트 (Claude Code, Grok CLI 공용)
+├── hooks/        세션 알림 훅 스크립트 (Claude Code, Codex CLI, Grok CLI 공용)
 ├── routes/       위키 평가 API, OpenAI 호환 채팅 API
 ├── services/     파일 감시자, LLM 연동, 깃허브 에이전트, 위키 생성 로직
 │   └── transcripts/  세션 기록 형식별 해석 (claude, codex, grok, generic)

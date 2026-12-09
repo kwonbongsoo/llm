@@ -3,10 +3,12 @@
 //   - Stop       : 답변이 끝날 때마다. 서버는 세션이 한동안 조용해지면 정리합니다.
 //   - SessionEnd : 세션을 종료하거나 /clear 할 때. 서버는 기다리지 않고 바로 정리합니다.
 //
-// Claude Code용으로 만들었지만 Grok CLI에서도 그대로 동작합니다.
-// Grok은 ~/.claude/settings.json 의 훅을 읽어 실행하고(Claude Code 호환), 입력의 필드 이름만 조금 다릅니다.
+// Claude Code용으로 만들었지만 Codex CLI와 Grok CLI에서도 그대로 동작합니다.
 //   Claude Code : session_id, transcript_path, hook_event_name
-//   Grok        : sessionId, hookEventName, workspaceRoot (기록 파일 위치는 세션 폴더에서 찾습니다)
+//   Codex       : Claude Code와 같은 필드. ~/.codex/hooks.json 에 따로 등록해야 합니다.
+//   Grok        : sessionId, hookEventName, workspaceRoot. ~/.claude/settings.json 의 훅을 읽어 실행합니다.
+//                 (기록 파일 위치는 세션 폴더에서 찾습니다)
+// Claude Code와 Codex는 입력이 같아 구분하지 않고, 기록 형식은 서버가 파일 내용으로 판별합니다.
 //
 // 원칙: 어떤 경우에도 AI 도구를 방해하지 않습니다.
 //   - 항상 종료 코드 0으로 끝납니다. (Stop 훅은 종료 코드 2일 때만 작업을 막습니다)
@@ -69,7 +71,7 @@ function toNotification(input) {
         session_id: sessionId,
         transcript_path: transcriptPath,
         cwd: input.cwd || input.workspaceRoot || '',
-        source: isGrok ? 'grok' : 'claude',
+        source: isGrok ? 'grok' : '', // 비우면 서버가 기록 내용으로 형식을 판별합니다 (Claude Code, Codex)
         ended: /^session_?end$/i.test(event),
     };
 }

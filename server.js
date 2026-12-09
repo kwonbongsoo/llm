@@ -5,7 +5,6 @@ import chatProxyRouter from './routes/chatProxy.js';
 import wikiRouter from './routes/wiki.js';
 import { runBootSweep, startRealtimeWatcher } from './services/fileWatcher.js';
 import { restorePendingSessions } from './services/sessionWiki.js';
-import { startSessionWatchers } from './services/sessionWatcher.js';
 
 // 시작 전 환경 변수 누락 검증 (보호 장치)
 if (!PORT || !OBSIDIAN_BASE || !LLM_URL || !LLM_MODEL) {
@@ -41,5 +40,4 @@ app.listen(PORT, async () => {
     await runBootSweep();
     startRealtimeWatcher();
     restorePendingSessions();
-    startSessionWatchers();
 });

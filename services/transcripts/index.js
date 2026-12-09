@@ -7,7 +7,6 @@
 //   matches(entry)              이 형식의 줄인지 (형식 자동 판별용)
 //   toTurns(entries, fromLine)  fromLine 줄부터 읽어 [{ question, answer }]
 //   meta(entries, file)         { sessionId, cwd }
-//   isTranscriptFile(file)      (선택) 폴더 감시에서 이 파일이 대화 기록인지. 없으면 .jsonl 전부
 import fs from 'fs';
 import * as claude from './claude.js';
 import * as codex from './codex.js';
@@ -49,13 +48,6 @@ export function readTurns(transcriptPath, fromLine = 0, source = '') {
     const entries = readEntries(transcriptPath);
     const { adapter, label } = resolve(source, entries);
     return { turns: adapter.toTurns(entries, fromLine), totalLines: entries.length, label };
-}
-
-/** 폴더 감시에서 이 파일을 대화 기록으로 볼지 정합니다. */
-export function isTranscriptFile(file, source = '') {
-    if (!file.endsWith('.jsonl')) return false;
-    const adapter = ADAPTERS[String(source || '').trim().toLowerCase()];
-    return adapter?.isTranscriptFile ? adapter.isTranscriptFile(file) : true;
 }
 
 /** @returns {{ sessionId: string, cwd: string }} */

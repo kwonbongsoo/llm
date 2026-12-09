@@ -36,7 +36,7 @@ function schedule(sessionId, delayMs, force = false) {
 }
 
 /**
- * 훅이나 세션 폴더 감시가 "이 세션에 새 대화가 생겼다"고 알릴 때 호출됩니다.
+ * 훅이 "이 세션에 새 대화가 생겼다"고 알릴 때 호출됩니다.
  * ended=true(세션 종료)면 기다리지 않고 곧바로 정리합니다.
  */
 export function notifySessionActivity({ sessionId, transcriptPath, cwd, source, ended = false }) {
