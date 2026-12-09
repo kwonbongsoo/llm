@@ -5,6 +5,7 @@ import chatProxyRouter from './routes/chatProxy.js';
 import wikiRouter from './routes/wiki.js';
 import { runBootSweep, startRealtimeWatcher } from './services/fileWatcher.js';
 import { restorePendingSessions } from './services/sessionWiki.js';
+import { startSessionWatchers } from './services/sessionWatcher.js';
 
 // 시작 전 환경 변수 누락 검증 (보호 장치)
 if (!PORT || !OBSIDIAN_BASE || !LLM_URL || !LLM_MODEL) {
@@ -24,7 +25,7 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 // 라우터 연결 (기본 경로가 /v1/chat/completions 가 되도록 세팅)
 app.use('/v1', chatProxyRouter);
 
-// Claude Code 세션 알림(POST /wiki/session-activity), 대화 한 쌍 직접 평가(POST /wiki/evaluate)
+// 세션 알림(POST /wiki/session-activity), 대화 한 쌍 직접 평가(POST /wiki/evaluate)
 app.use('/wiki', wikiRouter);
 
 app.get('/health', (_, res) => res.json({ status: 'ok' }));
@@ -40,4 +41,5 @@ app.listen(PORT, async () => {
     await runBootSweep();
     startRealtimeWatcher();
     restorePendingSessions();
+    startSessionWatchers();
 });

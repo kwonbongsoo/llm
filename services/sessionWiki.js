@@ -4,12 +4,14 @@ import { fileURLToPath } from 'url';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 
 import { llm } from './llm.js';
-import { readTurns } from './transcript.js';
+import { readTurns } from './transcripts/index.js';
 import { writeWiki, saveConversationWiki } from './wikiMaker.js';
 import { SESSION_TOPIC_PROMPT, SESSION_WRITER_PROMPT } from '../config/prompts.js';
 import { SESSION_IDLE_MINUTES, SESSION_CHUNK_CHARS, SESSION_MIN_CHARS } from '../config/env.js';
 
-// 세션별 진행 상태 파일: { [sessionId]: { transcriptPath, cwd, processedLines, pending } }
+// 세션별 진행 상태 파일: { [sessionId]: { transcriptPath, cwd, source, processedLines, pending, lastActivityAt, lastSize } }
+// lastActivityAt, lastSize = 마지막으로 변화를 확인한 시각과 그때의 파일 크기 (조용한지 판단하는 데 씁니다)
+// source = 기록 형식 또는 도구 이름 (claude, codex 등). 비어 있으면 파일 내용으로 판별합니다.
 // processedLines = 기록 파일에서 이미 위키로 정리한 줄 수. 다음 정리는 그 뒤부터 시작합니다.
 const STATE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'session-state.json');
 const IDLE_MS = SESSION_IDLE_MINUTES * 60 * 1000;
@@ -26,22 +28,27 @@ function saveState() {
     fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf-8');
 }
 
+const fileSize = (file) => { try { return fs.statSync(file).size; } catch { return -1; } };
+
 function schedule(sessionId, delayMs, force = false) {
     clearTimeout(timers.get(sessionId));
     timers.set(sessionId, setTimeout(() => onTimer(sessionId, force), delayMs));
 }
 
 /**
- * 훅이 "이 세션에 새 대화가 생겼다"고 알릴 때 호출됩니다.
+ * 훅이나 세션 폴더 감시가 "이 세션에 새 대화가 생겼다"고 알릴 때 호출됩니다.
  * ended=true(세션 종료)면 기다리지 않고 곧바로 정리합니다.
  */
-export function notifySessionActivity({ sessionId, transcriptPath, cwd, ended = false }) {
+export function notifySessionActivity({ sessionId, transcriptPath, cwd, source, ended = false }) {
     state[sessionId] = {
         processedLines: 0,
         ...state[sessionId],
         transcriptPath,
         cwd: cwd || '',
+        source: source || state[sessionId]?.source || '',
         pending: true,
+        lastActivityAt: Date.now(),
+        lastSize: fileSize(transcriptPath),
         notifyCount: (state[sessionId]?.notifyCount || 0) + 1,
     };
     saveState();
@@ -65,10 +72,18 @@ function onTimer(sessionId, force) {
         return;
     }
 
-    // 조용한지는 기록 파일의 마지막 수정 시각으로 판단합니다.
-    // (Claude가 긴 작업을 하는 중이면 파일이 계속 갱신되므로, 작업 도중에 정리가 시작되지 않습니다)
+    // 조용한지는 기록 파일이 마지막으로 바뀐 때를 기준으로 판단합니다.
+    // (AI가 긴 작업을 하는 중이면 파일이 계속 갱신되므로, 작업 도중에 정리가 시작되지 않습니다)
+    // 수정 시각만으로는 부족합니다. Windows에서 파일을 연 채로 덧붙이는 도구(Codex)는 세션이 끝날 때까지
+    // 수정 시각이 바뀌지 않으므로, 알림을 받은 시각과 파일 크기의 변화도 함께 봅니다.
     if (!force) {
-        const idleFor = Date.now() - fs.statSync(session.transcriptPath).mtimeMs;
+        const stat = fs.statSync(session.transcriptPath);
+        if (stat.size !== session.lastSize) {
+            session.lastSize = stat.size;
+            session.lastActivityAt = Date.now();
+            saveState();
+        }
+        const idleFor = Date.now() - Math.max(stat.mtimeMs, session.lastActivityAt || 0);
         if (idleFor < IDLE_MS) return schedule(sessionId, IDLE_MS - idleFor + 1000);
     }
 
@@ -131,10 +146,10 @@ async function findTopics(chunk) {
 }
 
 // 2단계: 주제 하나를 관련 대화만 보고 문서로 작성해 저장합니다.
-async function writeTopic(topic, sourceNote) {
+async function writeTopic(topic, sourceNote, source) {
     const related = topic.turns.map((turn, i) => formatTurn(turn, i + 1)).join('\n\n');
     const content = await writeWiki(SESSION_WRITER_PROMPT, `[주제]\n${topic.title || '(대화 내용에서 직접 정하세요)'}\n\n${related}`);
-    return saveConversationWiki(content, topic.turns, sourceNote);
+    return saveConversationWiki(content, topic.turns, sourceNote, source);
 }
 
 async function processSession(sessionId) {
@@ -146,21 +161,29 @@ async function processSession(sessionId) {
         saveState();
     };
 
-    const { turns, totalLines } = readTurns(session.transcriptPath, session.processedLines);
+    const { turns, totalLines, label } = readTurns(session.transcriptPath, session.processedLines, session.source);
     const answerChars = turns.reduce((sum, t) => sum + t.answer.length, 0);
+
+    // 기록 파일이 줄어든 경우(대화 압축이나 되돌리기로 다시 쓰임)에는 이미 정리한 내용과 겹칠 수 있으므로,
+    // 지금 위치를 새 기준으로 삼고 그 뒤에 생기는 대화부터 정리합니다.
+    if (totalLines < session.processedLines) {
+        console.log(`[세션 정리] 기록이 줄어들어 위치를 다시 맞춥니다 (${sessionId.slice(0, 8)}): ${session.processedLines} → ${totalLines}`);
+        session.processedLines = totalLines;
+        return finish();
+    }
 
     // 새 내용이 너무 적으면 진행 위치를 그대로 두고, 다음 대화와 함께 정리합니다.
     if (turns.length === 0 || answerChars < SESSION_MIN_CHARS) return finish();
 
     const project = path.basename(session.cwd || '') || '알 수 없음';
-    const sourceNote = `출처: Claude Code / ${project} / 세션 ${sessionId.slice(0, 8)}`;
+    const sourceNote = `출처: ${label} / ${project} / 세션 ${sessionId.slice(0, 8)}`;
     const chunks = splitIntoChunks(turns);
     console.log(`[세션 정리] ${project} (${sessionId.slice(0, 8)}): 새 대화 ${turns.length}개, 구간 ${chunks.length}개`);
 
     let saved = 0;
     for (const chunk of chunks) {
         for (const topic of await findTopics(chunk)) {
-            const title = await writeTopic(topic, sourceNote);
+            const title = await writeTopic(topic, sourceNote, label);
             console.log(`[세션 정리] 위키 저장 완료: ${title} (대화 ${topic.turns.length}개)`);
             saved++;
         }

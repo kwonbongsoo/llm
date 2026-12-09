@@ -119,7 +119,7 @@ $body = @{
 Invoke-RestMethod http://localhost:3000/wiki/session-activity -Method Post -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
 ```
 
-- 세션 ID는 `~/.claude/projects/<프로젝트 폴더>/` 안의 `.jsonl` 파일 이름입니다.
+- 세션 ID는 `~/.claude/projects/<프로젝트 폴더>/` 안의 `.jsonl` 파일 이름입니다. Codex나 Grok의 기록 파일 경로를 넣어도 됩니다 (형식은 자동으로 판별).
 - 훅을 등록하기 전에 진행한 과거 세션도 이 방법으로 위키에 넣을 수 있습니다.
 - 진행 상황은 위키 서버 창의 `[세션 정리]` 줄로 확인합니다.
 
@@ -135,4 +135,6 @@ Invoke-RestMethod http://localhost:3000/wiki/session-activity -Method Post -Cont
 | 서버 로그에 `[세션 정리]`가 안 찍힘 | 세션이 조용해진 지 30분이 지났는지, `~/.claude/settings.json`의 훅 경로가 맞는지 |
 | 같은 세션을 처음부터 다시 정리하고 싶음 | `data/session-state.json`에서 해당 세션 항목을 지우고 서버 재시작 |
 | 쓸모없는 문서가 많이 쌓임 | `config/prompts.js`의 `SESSION_TOPIC_PROMPT` 판단 기준 |
+| Codex 대화가 위키에 안 쌓임 | `.env`에 `SESSION_WATCH_DIRS`가 있는지, 서버 로그에 `[세션 감시] ... 폴더 감시 시작`이 나왔는지. 서버가 켜진 뒤의 대화만 감지합니다 |
+| Grok 대화가 위키에 안 쌓임 | Grok에서 작업 폴더를 신뢰(trust)했는지. 안 되면 `SESSION_WATCH_DIRS`에 `grok=~/.grok/sessions` 추가 |
 | `.env`나 코드를 바꿨는데 반영이 안 됨 | 위키 서버를 껐다 켰는지 |

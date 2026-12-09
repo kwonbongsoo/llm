@@ -25,6 +25,8 @@ export const MAX_AGENT_STEPS = Number(process.env.MAX_AGENT_STEPS) || 6;        
 export const SESSION_IDLE_MINUTES = Number(process.env.SESSION_IDLE_MINUTES) || 30;   // 이 시간 동안 세션에 변화가 없으면 정리
 export const SESSION_CHUNK_CHARS = Number(process.env.SESSION_CHUNK_CHARS) || 120000; // 모델에 한 번에 넘길 대화 최대 글자 수 (넘으면 구간 분할)
 export const SESSION_MIN_CHARS = Number(process.env.SESSION_MIN_CHARS) || 400;        // 새 답변이 이보다 적으면 정리하지 않고 다음으로 미룸
+// 훅이 없는 도구의 세션 기록 폴더 감시. "이름=폴더"를 ; 로 구분 (예: codex=~/.codex/sessions)
+export const SESSION_WATCH_DIRS = process.env.SESSION_WATCH_DIRS || '';
 
 // 옵시디언 하위 폴더 경로 동적 생성
 export const DIR_RAW = OBSIDIAN_BASE ? path.join(OBSIDIAN_BASE, '1_Raw_Inbox') : '';

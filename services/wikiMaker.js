@@ -24,6 +24,22 @@ export async function writeWiki(systemPrompt, userContent) {
     return retry;
 }
 
+/**
+ * 문서 맨 위 속성(frontmatter)에 source(어느 도구에서 나온 내용인지)를 넣습니다.
+ * 모델이 쓰는 값이 아니라 서버가 아는 값이므로 코드에서 직접 넣습니다.
+ */
+export function withSource(content, source) {
+    const value = String(source || '').replace(/\s+/g, ' ').trim();
+    if (!value) return content;
+    // YAML에서 따옴표가 필요한 문자가 있으면 따옴표로 감쌉니다.
+    const line = `source: ${/^[\w가-힣][\w가-힣 .\-]*$/.test(value) ? value : JSON.stringify(value)}`;
+
+    const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!frontmatter) return `---\n${line}\n---\n${content}`;
+    const body = frontmatter[1].split(/\r?\n/).filter(l => !/^source:/.test(l)).join('\n');
+    return `---\n${body}\n${line}\n---${content.slice(frontmatter[0].length)}`;
+}
+
 // 원문을 Obsidian 접이식 인용 블록으로 감쌉니다. (원문 안의 제목이 문서 목차에 섞이지 않도록)
 const asFoldedQuote = (title, text) =>
     `> [!quote]- ${title}\n` + text.split('\n').map(line => `> ${line}`).join('\n');
@@ -33,11 +49,12 @@ const asFoldedQuote = (title, text) =>
  * (정리 과정의 오류를 원문으로 확인할 수 있도록 원문은 모델을 거치지 않고 그대로 붙입니다)
  * @param {string} wikiContent - 모델이 작성한 정리본 마크다운
  * @param {{question: string, answer: string}[]} exchanges - 원문 대화
- * @param {string} [sourceNote] - 출처 표시 (선택)
+ * @param {string} [sourceNote] - 원문 위에 적을 출처 한 줄 (선택)
+ * @param {string} [source] - 문서 속성에 넣을 도구 이름 (선택. 예: "Codex")
  * @returns {string} 저장된 문서 제목
  */
-export function saveConversationWiki(wikiContent, exchanges, sourceNote = '') {
-    let content = wikiContent.replace('{{DATE}}', new Date().toISOString().split('T')[0]);
+export function saveConversationWiki(wikiContent, exchanges, sourceNote = '', source = '') {
+    let content = withSource(wikiContent.replace('{{DATE}}', new Date().toISOString().split('T')[0]), source);
 
     const titleMatch = content.match(/# (.*)/);
     const safeTitle = titleMatch ? titleMatch[1].replace(/[/\\?%*:|"<>]/g, '').trim() : 'Uncategorized';
@@ -55,7 +72,7 @@ export function saveConversationWiki(wikiContent, exchanges, sourceNote = '') {
 }
 
 // (1) 채팅 기록 평가 및 위키 저장
-export async function evaluateAndSaveWiki(userText, aiResponse) {
+export async function evaluateAndSaveWiki(userText, aiResponse, source = '채팅') {
     try {
         console.log('[사서] 대화 내용 위키 저장 가치 평가 중...');
         const evaluationContent = `[사용자 질문]\n${userText}\n\n[AI 답변]\n${aiResponse}`;
@@ -69,7 +86,7 @@ export async function evaluateAndSaveWiki(userText, aiResponse) {
         }
 
         const wikiContent = output.slice(saveIndex + '[SAVE]'.length).trim();
-        const safeTitle = saveConversationWiki(wikiContent, [{ question: userText, answer: aiResponse }]);
+        const safeTitle = saveConversationWiki(wikiContent, [{ question: userText, answer: aiResponse }], '', source);
         console.log(`[사서] 실시간 대화 위키 저장 완료: ${safeTitle}\n`);
     } catch (err) {
         console.error('위키 가치 평가 실패:', err.message);
@@ -86,6 +103,9 @@ export async function processSingleFile(filePath, fileName) {
 
         let finalMarkdown = await writeWiki(WIKI_FORMATTER_PROMPT, `[사용자 수집 Raw 데이터]\n\n${rawContent}`);
         finalMarkdown = finalMarkdown.replace('{{DATE}}', new Date().toISOString().split('T')[0]);
+        // save_to_wiki 로 들어온 파일은 앞부분에 "출처: 도구 이름" 줄이 있습니다. 없으면 직접 넣은 메모입니다.
+        const rawSource = rawContent.slice(0, 500).match(/^출처:\s*(.+)$/m)?.[1];
+        finalMarkdown = withSource(finalMarkdown, rawSource || '메모');
 
         const safeTitleMatch = finalMarkdown.match(/# (.*)/);
         let safeTitle = safeTitleMatch ? safeTitleMatch[1].replace(/[/\\?%*:|"<>]/g, '').trim() : path.parse(fileName).name;

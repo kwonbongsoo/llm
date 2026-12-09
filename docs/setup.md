@@ -51,6 +51,7 @@ GITHUB_TOKEN=
 | `MAX_AGENT_STEPS` (6) | 한 질문에서 깃허브 도구를 반복 사용할 수 있는 최대 횟수 |
 | `SESSION_IDLE_MINUTES` (30) | 세션이 이 시간 동안 조용하면 정리 시작. 짧을수록 문서가 잘게 나뉨 |
 | `SESSION_CHUNK_CHARS` (120000) | 세션 정리 때 모델에 한 번에 넘길 대화 최대 글자 수. 넘으면 구간으로 나눠 처리 |
+| `SESSION_WATCH_DIRS` (없음) | 훅이 없는 도구의 세션 기록 폴더 감시. `이름=폴더`를 `;`로 구분 (예: `codex=~/.codex/sessions`). [다른 AI 도구에서 쓰기](other-clients.md) 참고 |
 | `SESSION_MIN_CHARS` (400) | 새 답변이 이보다 적으면 정리하지 않고 다음 대화와 함께 처리 |
 | `INDEX_FILE_MAX_CHARS` (200000) | 코드 인덱서: 파일이 이보다 길면 앞부분만 보고 요약하고, 주의할 점에 그 사실을 적음 |
 | `INDEX_MAX_TOKENS` (600) | 코드 인덱서: 파일·폴더 요약 1회 최대 출력 토큰 |
