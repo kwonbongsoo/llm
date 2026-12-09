@@ -1,9 +1,15 @@
-import 'dotenv/config';
 import path from 'path';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
+
+// 어느 폴더에서 실행되든(인덱서는 다른 레포에서 실행됩니다) 이 프로젝트의 .env를 읽고,
+// 상대 경로는 이 프로젝트 폴더 기준으로 해석합니다.
+export const PROJECT_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+dotenv.config({ path: path.join(PROJECT_ROOT, '.env'), quiet: true });
 
 // 하드코딩된 기본값 제거. 값이 없으면 빈 문자열('') 할당
 export const PORT = process.env.PORT || '';
-export const OBSIDIAN_BASE = process.env.OBSIDIAN_BASE_PATH || '';
+export const OBSIDIAN_BASE = process.env.OBSIDIAN_BASE_PATH ? path.resolve(PROJECT_ROOT, process.env.OBSIDIAN_BASE_PATH) : '';
 
 // LLM 서버 (llama-server, OpenAI 호환 API)
 export const LLM_URL = process.env.LLM_BASE_URL || '';
@@ -26,3 +32,8 @@ export const DIR_WIKI = OBSIDIAN_BASE ? path.join(OBSIDIAN_BASE, '2_Wiki_Auto') 
 export const DIR_ARCHIVE = OBSIDIAN_BASE ? path.join(OBSIDIAN_BASE, '3_Raw_Archive') : '';
 
 export const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
+
+// 코드 인덱서 설정
+export const INDEX_FILE_MAX_CHARS = Number(process.env.INDEX_FILE_MAX_CHARS) || 200000; // 넘으면 앞부분만 요약
+export const INDEX_MAX_TOKENS = Number(process.env.INDEX_MAX_TOKENS) || 600;            // 요약 1회 최대 출력 토큰
+export const INDEX_PROMPT_VERSION = process.env.INDEX_PROMPT_VERSION || 'v1';           // 바꾸면 전체 재요약 대상

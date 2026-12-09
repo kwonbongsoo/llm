@@ -63,6 +63,63 @@ date: {{DATE}}
 ## 상세 내용 및 코드
 [핵심이 되는 코드 블록이나 설명 정제]`;
 
+// ── 코드 인덱서 ──────────────────────────────────────────
+// 프롬프트나 아래 스키마를 바꾸면 INDEX_PROMPT_VERSION(.env)을 올려야 기존 요약이 다시 만들어집니다.
+
+const INDEX_COMMON_RULES = `- 코드와 주어진 정보에 없는 내용은 추측하지 마세요.
+- 한글로 쓰고, 기술 용어와 코드 이름(함수, 클래스, 파일 이름)만 영어로 씁니다. 한자와 일본어는 쓰지 마세요.`;
+
+// 파일 요약: 원본 코드와 코드에서 추출한 정보를 보고 JSON으로 요약합니다.
+export const INDEX_FILE_PROMPT = `당신은 코드베이스 인덱스를 만드는 분석가입니다. 파일 하나의 경로, 코드에서 추출한 정보, 원본 코드가 주어집니다.
+다른 개발자가 "이 기능은 어느 파일에 있지?"를 찾을 때 쓸 요약을 JSON으로 작성하세요.
+- role: 이 파일이 하는 일을 1~2문장으로. 무엇을 왜 하는지 구체적으로 쓰고, "이 파일은" 같은 서두는 빼세요.
+- side_effects: 파일 쓰기, 네트워크 요청, 타이머, 전역 상태 변경, 프로세스 실행 같은 부수효과. 항목마다 한 구절로 짧게. 로그 출력과 단순 파일 읽기는 빼세요. 없으면 빈 배열.
+- keywords: 이 파일을 찾을 때 검색할 만한 단어 5~12개. 한글 단어와 영어 기술 용어를 섞고, 핵심 함수/클래스 이름도 넣으세요.
+- notes: 수정하는 사람이 꼭 알아야 할 것(하드코딩된 중요한 값, 숨은 전제, 미완성 부분) 최대 3개. 항목마다 한 문장. 없으면 빈 배열.
+${INDEX_COMMON_RULES}`;
+
+export const INDEX_FILE_SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['role', 'side_effects', 'keywords', 'notes'],
+    properties: {
+        role: { type: 'string' },
+        side_effects: { type: 'array', items: { type: 'string' }, maxItems: 5 },
+        keywords: { type: 'array', items: { type: 'string' }, minItems: 3, maxItems: 12 },
+        notes: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+    },
+};
+
+// 디렉터리 요약: 하위 파일과 폴더의 역할 목록만 보고 폴더의 역할을 씁니다.
+export const INDEX_DIR_PROMPT = `당신은 코드베이스 인덱스를 만드는 분석가입니다. 폴더 하나의 경로와, 그 안의 파일과 하위 폴더의 역할 목록이 주어집니다.
+이 폴더가 레포에서 맡은 역할을 JSON으로 작성하세요.
+- role: 이 폴더가 담당하는 기능을 1~3문장으로. 파일 목록을 나열하지 말고, 폴더 전체가 무엇을 하는지 묶어서 쓰세요.
+- keywords: 이 폴더를 찾을 때 검색할 만한 단어 5~12개. 한글 단어와 영어 기술 용어를 섞으세요.
+${INDEX_COMMON_RULES}`;
+
+export const INDEX_DIR_SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['role', 'keywords'],
+    properties: {
+        role: { type: 'string' },
+        keywords: { type: 'array', items: { type: 'string' }, minItems: 3, maxItems: 12 },
+    },
+};
+
+// 레포 개요: 최상위 폴더/파일의 역할과 패키지 정보를 보고 마크다운으로 씁니다.
+// 폴더 지도는 모델이 쓰지 않고 인덱서가 디렉터리 요약에서 그대로 붙입니다.
+export const INDEX_OVERVIEW_PROMPT = `당신은 코드베이스 인덱스를 만드는 분석가입니다. 레포의 최상위 폴더와 파일의 역할, 패키지 설정, README 앞부분이 주어집니다.
+처음 이 레포를 보는 개발자가 읽을 개요를 마크다운으로 작성하세요. 폴더 목록은 따로 붙이므로 나열하지 마세요.
+아래 양식만 출력하세요 (설명이나 인사말 금지).
+## 이 레포는
+[무엇을 하는 프로젝트인지 2~4문장]
+## 주요 흐름
+[데이터나 요청이 어디서 시작해 어느 폴더/파일을 거쳐 처리되는지 3~6개 항목]
+## 진입점
+[실행을 시작하는 파일이나 명령 1~4개와 각각의 역할]
+${INDEX_COMMON_RULES}`;
+
 export const WIKI_FORMATTER_PROMPT =`당신은 뛰어난 지식 큐레이터이자 에디터입니다.
 사용자가 외부에서 수집한 거친(Raw) 파편화된 메모, 웹 스크랩 등을 읽고, 옵시디언 위키에 적합한 구조화된 마크다운 문서로 변환하세요.
 반드시 마크다운 내용만 출력하세요 (설명이나 인사말 절대 금지).

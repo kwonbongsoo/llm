@@ -119,6 +119,108 @@ Claude Code ─ search_wiki("llama-server 컨텍스트") → 제목 + 태그 + �
 
 ---
 
+## 코드 인덱스 (개발 중)
+
+> 큰 레포에서 Claude Code가 구조를 파악하느라 원본 파일을 잔뜩 여는 것을 줄이기 위한 기능입니다.
+> 로컬 모델로 레포를 미리 요약해 두고, Claude Code는 MCP로 요약을 조회해 볼 파일을 좁힌 뒤 필요한 코드만 읽습니다.
+
+```
+indexer build <repo> ──→ <repo>/.index/  ←── MCP 조회 툴 ←── Claude Code
+   (코드에서 사실 추출 + 로컬 모델 요약)        (읽기 전용)
+```
+
+### 인덱스 만들기
+
+인덱스 생성까지 구현돼 있습니다. Claude Code에서 조회하는 MCP 툴은 아직입니다.
+
+```powershell
+# 이 폴더에서 한 번만: indexer 명령을 전역으로 등록
+npm link
+
+# 인덱싱할 레포에서 (모델 서버 8080이 켜져 있어야 요약까지 만듭니다)
+indexer build .
+
+# 모델 없이 코드에서 뽑는 정보만 갱신
+indexer build . --facts-only
+```
+
+처리 순서는 아래와 같습니다.
+
+```
+파일 수집 → 코드에서 정보 추출 → 파일 요약 → 폴더 요약 → 레포 개요 → 검색 목록
+            (모델 없음)          (모델, 추론 끔)  (모델, 추론 끔)  (모델, 추론 켬)
+```
+
+#### 코드에서 뽑는 정보 (facts)
+
+모델을 쓰지 않으므로 틀리지 않고, 매 실행마다 다시 뽑습니다.
+
+- **대상 파일:** git이 추적하는 파일만 처리합니다. `.gitignore`가 그대로 적용되고, lock 파일, 압축된 js/css, source map, 바이너리, 1MB가 넘는 파일은 뺍니다. 더 빼고 싶은 파일은 `<repo>/.index/config.json`에 `{ "exclude": ["web/generated/**", "*.pb.ts"] }`처럼 적습니다.
+- **추출하는 정보:** 줄 수, 최상위 선언(이름, 종류, 줄 번호), 레포 안에서 가져다 쓰는 파일, 외부 패키지 목록입니다. JS/TS/Vue/Rust만 지원하고, 다른 파일은 줄 수만 기록합니다.
+- **정규식 기반입니다.** 놓치는 선언은 있을 수 있지만, 기록된 심볼은 실제로 그 줄에 있습니다. `@/`, `~/` 같은 별칭 import는 설정 파일을 읽지 않고 상위 폴더와 `src/`를 차례로 시도해 추정합니다.
+#### 모델이 쓰는 요약 (summary)
+
+- **파일 요약:** 원본 코드와 위의 facts를 보고 역할, 부수효과, 검색 키워드(한글과 영어 섞어서), 주의할 점을 씁니다. 파일이 많으므로 추론을 끄고 출력을 600토큰으로 제한하며, JSON 스키마로 형식을 강제합니다. 이 레포 기준으로 파일당 약 2초가 걸립니다.
+- **지어낸 이름 걸러내기:** 모델이 키워드나 부수효과에 적은 함수·변수 이름이 실제 파일에 없으면 그 항목을 뺍니다.
+- **폴더 요약:** 깊은 폴더부터 올라오며, 하위 파일과 폴더의 역할 목록만 보고 폴더의 역할을 씁니다. 항목이 하나뿐인 폴더는 모델 없이 그 항목의 요약을 그대로 씁니다.
+- **레포 개요:** 최상위 항목의 역할, `package.json`/`Cargo.toml`, README 앞부분을 보고 "이 레포는 / 주요 흐름 / 진입점"을 씁니다. 한 번만 호출하므로 추론을 켭니다. 그 아래 "폴더 지도"는 모델이 아니라 인덱서가 폴더 요약에서 그대로 만들어 붙입니다.
+
+#### 바뀐 것만 처리합니다
+
+- 파일마다 sha256 해시를 저장하고, 해시가 바뀐 파일만 다시 요약합니다. 폴더 요약과 개요도 입력(하위 요약)이 바뀔 때만 다시 씁니다. 바뀐 게 없으면 1초 안에 끝납니다.
+- 요약은 파일 하나가 끝날 때마다 저장되므로, 중간에 끊겨도 다시 실행하면 남은 것부터 이어집니다. 50개를 처리하면 남은 시간을 예상해 보여줍니다.
+- 모델 서버가 꺼져 있으면 facts만 갱신하고 끝납니다. 요약 도중 연결이 끊겨도 그때까지 한 것은 남습니다.
+- 삭제됐거나 제외된 파일과 폴더의 기록은 지웁니다.
+- `config/prompts.js`의 `INDEX_*` 프롬프트나 스키마를 바꿨다면 `.env`의 `INDEX_PROMPT_VERSION`을 올리세요. 모든 파일이 다시 요약 대상이 됩니다.
+
+### 저장 형식
+
+```
+<repo>/.index/
+  overview.md                레포 개요 (모델 본문 + 폴더 지도)
+  files/<경로>.json           파일별 기록
+  dirs/<경로>.json            폴더별 기록
+  search.json                검색용 축약본 (경로, 역할, 키워드, 심볼 이름)
+  meta.json                  마지막 실행 정보
+  config.json                (선택, 직접 작성) 추가 제외 패턴
+```
+
+파일별 기록 예시입니다.
+
+```json
+{
+  "path": "services/sessionWiki.js",
+  "hash": "sha256:...",
+  "facts": {
+    "lines": 173,
+    "symbols": [{ "name": "notifySessionActivity", "kind": "function", "line": 38 }],
+    "imports": ["config/env.js", "services/transcript.js"],
+    "packages": ["@langchain/core", "fs"]
+  },
+  "summary": {
+    "role": "세션 대화 기록을 LLM으로 분석하여 주제별 위키 문서를 자동 생성하는 서비스...",
+    "side_effects": ["session-state.json 파일에 세션 진행 상태 저장", "setTimeout/clearTimeout으로 타이머 관리"],
+    "keywords": ["세션 위키", "notifySessionActivity", "processSession", "transcript"],
+    "notes": ["END_DELAY_MS가 3000ms로 하드코딩되어 있음"]
+  },
+  "summary_hash": "sha256:...",
+  "prompt_version": "v1",
+  "model": "qwen4",
+  "generated_at": "2026-12-09T08:30:00.000Z"
+}
+```
+
+`hash`는 facts를 뽑은 시점, `summary_hash`는 요약을 쓴 시점의 원본 해시입니다. 파일이 바뀌면 facts는 바로 새로 뽑고, 요약은 다시 만들 때까지 이전 것을 남겨 둡니다. 둘이 다르면 요약이 오래된 것입니다.
+
+`.index/`는 개인용 데이터이므로 인덱싱하는 레포의 `.gitignore`에 `.index/`를 추가하세요.
+
+### 남은 작업
+
+1. MCP 조회 툴: `get_overview`, `get_dir_summary`, `get_file_summary`, `search_index`
+2. 인덱스 유무에 따른 Claude 토큰 사용량 측정 스크립트
+
+---
+
 ## 핵심 특징
 
 | 특징 | 설명 |
@@ -186,6 +288,9 @@ GITHUB_TOKEN=
 | `SESSION_IDLE_MINUTES` (30) | 세션이 이 시간 동안 조용하면 정리 시작. 짧을수록 문서가 잘게 나뉨 |
 | `SESSION_CHUNK_CHARS` (120000) | 세션 정리 때 모델에 한 번에 넘길 대화 최대 글자 수. 넘으면 구간으로 나눠 처리 |
 | `SESSION_MIN_CHARS` (400) | 새 답변이 이보다 적으면 정리하지 않고 다음 대화와 함께 처리 |
+| `INDEX_FILE_MAX_CHARS` (200000) | 코드 인덱서: 파일이 이보다 길면 앞부분만 보고 요약하고, 주의할 점에 그 사실을 적음 |
+| `INDEX_MAX_TOKENS` (600) | 코드 인덱서: 파일·폴더 요약 1회 최대 출력 토큰 |
+| `INDEX_PROMPT_VERSION` (v1) | 코드 인덱서: 요약 프롬프트를 바꿨을 때 올리면 전체를 다시 요약 |
 
 ### 3단계 — 설치 및 실행
 
@@ -269,6 +374,7 @@ claude mcp add --scope user wiki -- node D:/langchain-coding-server/mcp/wiki-ser
 ├── data/         세션별 정리 진행 상태 (자동 생성)
 ├── logs/         훅 실패 로그 (자동 생성)
 ├── mcp/          위키 검색 MCP 서버
+├── indexer/      코드 인덱서 CLI (파일 수집, 코드 정보 추출, 로컬 모델 요약, .index/ 저장)
 ├── server.js     서버 진입점
 └── .env          설정 파일
 ```

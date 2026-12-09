@@ -5,8 +5,8 @@ import { llm } from './llm.js';
 import { DIR_WIKI, DIR_ARCHIVE } from '../config/env.js';
 import { GATEKEEPER_PROMPT, WIKI_FORMATTER_PROMPT } from '../config/prompts.js';
 
-// 한자, 히라가나, 가타카나 감지용
-const HANJA_OR_KANA = /[぀-ヿ㐀-䶿一-鿿]/;
+// 한자, 히라가나, 가타카나 감지용 (코드 인덱서도 같이 씁니다)
+export const HANJA_OR_KANA = /[぀-ヿ㐀-䶿一-鿿]/;
 
 // 위키 작성 요청. 결과에 한자나 일본어가 섞이면 한 번만 다시 쓰게 합니다.
 export async function writeWiki(systemPrompt, userContent) {
