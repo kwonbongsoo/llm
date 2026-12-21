@@ -204,7 +204,8 @@ function rows(s) {
         ['최대 컨텍스트 (본 세션)', s.main.peakContext],
         ...CATEGORY_ORDER.flatMap(c => {
             const v = cats.get(c);
-            return v ? [[`${c} 호출`, v.calls], [`  ${c} 결과 글자 수`, v.resultChars]] : [[`${c} 호출`, 0]];
+            // 두 세션을 나란히 놓으려면 행 수가 같아야 하므로, 호출이 없어도 두 줄을 모두 냅니다.
+            return [[`${c} 호출`, v?.calls ?? 0], [`  ${c} 결과 글자 수`, v?.resultChars ?? 0]];
         }),
         ['읽은 파일 수', s.readFiles.size],
         ['  그중 수정한 파일', [...s.readFiles].filter(f => s.editedFiles.has(f)).length],
