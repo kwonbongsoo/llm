@@ -39,8 +39,10 @@ indexer build . --facts-only
 - **대상 파일:** git이 추적하는 파일만 처리합니다. `.gitignore`가 그대로 적용되고, lock 파일, 압축된 js/css, source map, 바이너리, 1MB가 넘는 파일은 뺍니다. 더 빼고 싶은 파일은 `<repo>/.index/config.json`에 `{ "exclude": ["web/generated/**", "*.pb.ts"] }`처럼 적습니다.
 - **추출하는 정보:** 줄 수, 최상위 선언(이름, 종류, 줄 번호), 레포 안에서 가져다 쓰는 파일, 외부 패키지 목록입니다. JS/TS/Vue/Rust만 지원하고, 다른 파일은 줄 수만 기록합니다.
 - **정규식 기반입니다.** 놓치는 선언은 있을 수 있지만, 기록된 심볼은 실제로 그 줄에 있습니다.
-- **별칭 import:** `@shared/*` 같은 별칭은 레포의 `tsconfig*.json`/`jsconfig*.json`에 있는 `compilerOptions.paths`를 읽어 실제 파일로 연결합니다. 거기 없는 `@/`, `~/`(Nuxt 등)는 상위 폴더와 `src/`를 차례로 시도해 추정합니다.
-- **Rust의 `use`:** `crate::`, `super::`, `self::`, 중괄호 묶음(`use crate::{a, b}`)을 파일로 연결합니다. 레포 안의 다른 크레이트(`use gt_core::...`)는 각 `Cargo.toml`의 `[lib] name`(없으면 `[package] name`의 `-`를 `_`로 바꾼 이름)으로 찾아 그 크레이트의 파일로 연결하고, 외부 패키지 목록에는 넣지 않습니다. `#[cfg(test)] mod tests { … }` 안의 시험 함수는 선언 목록에 넣지 않습니다.
+- **별칭 import:** `@shared/*` 같은 별칭은 레포의 `tsconfig*.json`/`jsconfig*.json`에 있는 `compilerOptions.paths`를 읽어 실제 파일로 연결합니다. 거기 없는 `@/`, `~/`(Nuxt 등)는 상위 폴더와 `src/`를 차례로 시도해 추정합니다. 별칭은 그 `tsconfig`가 있는 폴더 아래의 파일에만 적용하므로, 모노레포에서 앱마다 `@/*`가 달라도 섞이지 않습니다.
+- **레포 안의 패키지:** 모노레포에서 다른 폴더의 패키지를 이름으로 가져다 쓰면(`import '@scope/common'`) 그 폴더의 `package.json`을 찾아 파일로 연결하고, 외부 패키지 목록에는 넣지 않습니다. `main`이 빌드 결과물(`dist/index.js`)을 가리키면 `src/`의 같은 자리를 찾습니다.
+- **주석 속 import:** `//`나 JSDoc의 `*`로 시작하는 줄에 적힌 import는 보지 않습니다.
+- **Rust의 `use`:** `crate::`, `super::`, `self::`, 중괄호 묶음(`use crate::{a, b}`)을 파일로 연결합니다. `mod` 선언(`#[path]` 포함)을 따라 부모 모듈과 크레이트 루트를 찾으므로, `lib.rs`와 `main.rs`가 함께 있거나 `[lib] path`로 루트 파일 이름을 바꾼 크레이트도 맞게 이어집니다. 레포 안의 다른 크레이트(`use gt_core::...`)는 그 파일의 `Cargo.toml`이 `path`로 의존하는 것만 그 크레이트의 파일로 연결하고, 외부 패키지 목록에는 넣지 않습니다. `#[cfg(test)] mod tests { … }` 안의 시험 함수는 선언 목록에 넣지 않습니다.
 
 ### 모델이 쓰는 요약 (summary)
 
