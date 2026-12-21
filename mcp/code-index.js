@@ -11,7 +11,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { z } from 'zod';
 import * as store from '../indexer/store.js';
-import { scoreFields, splitTerms } from './score.js';
+import { scoreFieldsBalanced, splitTerms } from './score.js';
 
 const ROLE_MAX_CHARS = 160;     // 목록에 보여줄 역할 길이
 const DIR_MAX_ITEMS = 60;       // get_dir_summary 에 보여줄 최대 항목 수
@@ -19,6 +19,8 @@ const FILE_MAX_SYMBOLS = 60;    // get_file_summary 에 보여줄 최대 심볼 
 const ROOTS_TIMEOUT_MS = 2000;
 // 테스트 파일 (기능을 찾을 때는 대개 원본이 목적이므로 검색 순위를 낮춥니다)
 const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec|testkit)\.[^/]+$|_test\.(go|rs|py)$/;
+// 동작(로직)이 없는 보조 파일: 타입 정의, 스타일, 데이터, 문서
+const SUPPORT_FILE = /(^|\/)(types?|typings|mocks?|__mocks__|fixtures?)\/|\.d\.ts$|\.(css|scss|sass|less|json|md|ya?ml|svg)$/i;
 
 const textResult = (text) => ({ content: [{ type: 'text', text }] });
 
@@ -155,15 +157,15 @@ export function searchIndex(root, query, limit = 5) {
     const list = store.readSearchList(root);
     const results = list
         .map(e => {
-            const symbols = e.symbols.join(' ').toLowerCase();
-            const score = scoreFields([
-                [e.path.toLowerCase(), 6],
-                [symbols, 5],
-                [e.keywords.join(' ').toLowerCase(), 5],
-                [(e.role || '').toLowerCase(), 2],
+            const score = scoreFieldsBalanced([
+                { text: e.path.toLowerCase(), weight: 6 },
+                { items: e.symbols.map(s => s.toLowerCase()), weight: 5 },
+                { items: e.keywords.map(k => k.toLowerCase()), weight: 5, ordered: true },
+                { text: (e.role || '').toLowerCase(), weight: 2 },
             ], terms);
             // 파일을 폴더보다 약간 우선하고(결국 읽을 것은 파일이므로), 테스트 파일은 낮춥니다.
-            const weight = e.type === 'dir' ? 0.8 : TEST_FILE.test(e.path) ? 0.4 : 1;
+            // 타입 정의, 스타일, 데이터, 문서 파일도 동작이 들어 있는 코드 파일보다 조금 낮춥니다.
+            const weight = e.type === 'dir' ? 0.8 : TEST_FILE.test(e.path) ? 0.4 : SUPPORT_FILE.test(e.path) ? 0.7 : 1;
             return { e, score: score * weight };
         })
         .filter(r => r.score > 0)
