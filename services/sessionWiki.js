@@ -3,7 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 
-import { llm } from './llm.js';
+import { wikiLlm } from './llm.js';
 import { readTurns } from './transcripts/index.js';
 import { writeWiki, saveConversationWiki } from './wikiMaker.js';
 import { SESSION_TOPIC_PROMPT, SESSION_WRITER_PROMPT } from '../config/prompts.js';
@@ -124,7 +124,7 @@ function splitIntoChunks(turns) {
 // 1단계: 구간 안에서 보관할 주제와 해당 대화 번호를 고릅니다.
 async function findTopics(chunk) {
     const numbered = chunk.map((turn, i) => formatTurn(turn, i + 1)).join('\n\n');
-    const res = await llm.invoke([new SystemMessage(SESSION_TOPIC_PROMPT), new HumanMessage(numbered)]);
+    const res = await wikiLlm.invoke([new SystemMessage(SESSION_TOPIC_PROMPT), new HumanMessage(numbered)]);
 
     let parsed;
     try {
