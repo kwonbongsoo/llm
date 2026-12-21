@@ -1,8 +1,8 @@
 // 로컬 모델로 파일 → 디렉터리 → 개요 요약을 만듭니다.
 // 모델 호출은 한 번에 하나씩입니다. (llama-server -np 1 기준. 세션 정리와 겹치면 서버가 순서대로 처리)
 import { HumanMessage, SystemMessage, AIMessage } from '@langchain/core/messages';
-import { llm, indexLlm } from '../services/llm.js';
-import { HANJA_OR_KANA } from '../services/wikiMaker.js';
+import { wikiLlm, createIndexLlm } from '../services/llm.js';
+import { HANJA_OR_KANA, jsonGrammar } from '../services/grammar.js';
 import { LLM_URL, INDEX_FILE_MAX_CHARS } from '../config/env.js';
 import {
     INDEX_FILE_PROMPT, INDEX_FILE_SCHEMA,
@@ -30,18 +30,25 @@ const collectStrings = (value) =>
     typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(collectStrings)
         : value && typeof value === 'object' ? Object.values(value).flatMap(collectStrings) : [];
 
+// 스키마마다 문법이 다르므로 모델을 스키마별로 하나씩 만들어 둡니다.
+const indexLlms = new Map();
+function indexLlmFor(schema) {
+    if (!indexLlms.has(schema)) indexLlms.set(schema, createIndexLlm(jsonGrammar(schema)));
+    return indexLlms.get(schema);
+}
+
 /**
- * 스키마를 강제해 JSON을 받습니다.
+ * 스키마를 문법으로 강제해 JSON을 받습니다. 같은 문법이 문자열 안의 한자/일본어도 막습니다.
  * - 해석에 실패하면 한 번 다시 요청합니다.
- * - 한자/일본어가 섞이면 한글로 다시 쓰게 한 번 요청합니다.
+ * - 문법을 무시하는 모델 서버라서 한자/일본어가 섞이면 한글로 다시 쓰게 한 번 요청합니다.
  */
-async function invokeJson(systemPrompt, userContent, name, schema) {
-    const options = { response_format: { type: 'json_schema', json_schema: { name, schema, strict: true } } };
+async function invokeJson(systemPrompt, userContent, schema) {
+    const model = indexLlmFor(schema);
     const messages = [new SystemMessage(systemPrompt), new HumanMessage(userContent)];
 
     const call = async (msgs) => {
         try {
-            return await indexLlm.invoke(msgs, options);
+            return await model.invoke(msgs);
         } catch (err) {
             if (isConnectionError(err)) throw new ModelUnavailableError(err.message);
             throw err;
@@ -109,7 +116,7 @@ export async function summarizeFile(rel, text, facts) {
     const code = truncated ? text.slice(0, INDEX_FILE_MAX_CHARS) : text;
     const user = `[경로]\n${rel}\n\n[코드에서 추출한 정보]\n${describeFacts(facts)}\n\n[원본 코드${truncated ? ` (앞부분 ${INDEX_FILE_MAX_CHARS}자만)` : ''}]\n${code}`;
 
-    const raw = await invokeJson(INDEX_FILE_PROMPT, user, 'file_summary', INDEX_FILE_SCHEMA);
+    const raw = await invokeJson(INDEX_FILE_PROMPT, user, INDEX_FILE_SCHEMA);
     const summary = dropInventedNames({
         role: String(raw.role || '').trim(),
         side_effects: (raw.side_effects || []).map(String),
@@ -130,14 +137,14 @@ export async function summarizeFile(rel, text, facts) {
  */
 export async function summarizeDir(rel, children) {
     const list = children.map(c => `- ${c.name}${c.type === 'dir' ? '/' : ''}: ${c.role || '(요약 없음)'}`).join('\n');
-    const raw = await invokeJson(INDEX_DIR_PROMPT, `[폴더]\n${rel}/\n\n[안에 있는 것]\n${list}`, 'dir_summary', INDEX_DIR_SCHEMA);
+    const raw = await invokeJson(INDEX_DIR_PROMPT, `[폴더]\n${rel}/\n\n[안에 있는 것]\n${list}`, INDEX_DIR_SCHEMA);
     return { role: String(raw.role || '').trim(), keywords: [...new Set((raw.keywords || []).map(String))] };
 }
 
 // ── 레포 개요 ────────────────────────────────────────────
 
 /**
- * 개요는 한 번만 호출하므로 추론을 켠 기본 모델(llm)을 씁니다.
+ * 개요는 한 번만 호출하므로 추론을 켠 위키 작성용 모델(wikiLlm)을 씁니다.
  * @param {{name: string, type: 'file'|'dir', role: string|null}[]} topLevel 최상위 항목
  * @param {{name: string, text: string}[]} extras package.json, Cargo.toml, README 같은 참고 파일
  */
@@ -148,7 +155,7 @@ export async function writeOverviewText(repoName, topLevel, extras) {
 
     let output;
     try {
-        output = (await llm.invoke([new SystemMessage(INDEX_OVERVIEW_PROMPT), new HumanMessage(user)])).content.trim();
+        output = (await wikiLlm.invoke([new SystemMessage(INDEX_OVERVIEW_PROMPT), new HumanMessage(user)])).content.trim();
     } catch (err) {
         if (isConnectionError(err)) throw new ModelUnavailableError(err.message);
         throw err;

@@ -1,21 +1,20 @@
 import fs from 'fs';
 import path from 'path';
 import { AIMessage, HumanMessage, SystemMessage } from '@langchain/core/messages';
-import { llm } from './llm.js';
+import { wikiLlm } from './llm.js';
+import { HANJA_OR_KANA } from './grammar.js';
 import { DIR_WIKI, DIR_ARCHIVE } from '../config/env.js';
 import { GATEKEEPER_PROMPT, WIKI_FORMATTER_PROMPT } from '../config/prompts.js';
 
-// 한자, 히라가나, 가타카나 감지용 (코드 인덱서도 같이 씁니다)
-export const HANJA_OR_KANA = /[぀-ヿ㐀-䶿一-鿿]/;
-
-// 위키 작성 요청. 결과에 한자나 일본어가 섞이면 한 번만 다시 쓰게 합니다.
+// 위키 작성 요청. 한자와 일본어 문자는 문법으로 막습니다.
+// 문법을 무시하는 모델 서버라서 결과에 섞여 나오면 한 번만 다시 쓰게 합니다.
 export async function writeWiki(systemPrompt, userContent) {
     const messages = [new SystemMessage(systemPrompt), new HumanMessage(userContent)];
-    const output = (await llm.invoke(messages)).content.trim();
+    const output = (await wikiLlm.invoke(messages)).content.trim();
     if (!HANJA_OR_KANA.test(output)) return output;
 
     console.log('[사서] 한자/일본어가 섞여 있어 한 번 다시 작성합니다.');
-    const retry = (await llm.invoke([
+    const retry = (await wikiLlm.invoke([
         ...messages,
         new AIMessage(output),
         new HumanMessage('방금 출력에 한자 또는 일본어 문자가 섞여 있습니다. 같은 내용을 한글로만(필요한 기술 용어는 영어 허용) 다시 작성하세요. 형식과 출력 규칙은 그대로 지키세요.'),
