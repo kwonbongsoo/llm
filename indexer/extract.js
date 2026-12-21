@@ -80,9 +80,10 @@ function parseJsonc(text) {
 }
 
 /**
- * 레포의 tsconfig*.json / jsconfig*.json 에서 compilerOptions.paths 를 모읍니다.
+ * 레포의 tsconfig*.json / jsconfig*.json 에서 compilerOptions.paths 를,
+ * Cargo.toml 에서 크레이트 이름과 소스 폴더를 모읍니다.
  * @param {{path: string, text: string}[]} files
- * @returns {{ aliases: {pattern: string, targets: string[]}[] }} targets는 레포 기준 경로 ('*' 포함 가능)
+ * @returns {{ aliases: {pattern: string, targets: string[]}[], crates: Map<string, {src: string, root: string}> }} targets는 레포 기준 경로 ('*' 포함 가능)
  */
 export function buildResolveContext(files) {
     const aliases = [];
@@ -101,7 +102,7 @@ export function buildResolveContext(files) {
     // 같은 별칭이 여러 tsconfig에 있으면 하나로, 긴 접두어부터 맞춥니다.
     const unique = new Map();
     for (const a of aliases) if (!unique.has(a.pattern)) unique.set(a.pattern, a);
-    return { aliases: [...unique.values()].sort((a, b) => b.pattern.length - a.pattern.length) };
+    return { aliases: [...unique.values()].sort((a, b) => b.pattern.length - a.pattern.length), crates: buildCrateTable(files) };
 }
 
 /** 별칭에 맞으면 후보 경로 목록, 안 맞으면 null */
@@ -185,18 +186,73 @@ const RS_ITEM_RE = /^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|const|unsafe|exte
 const RS_IMPL_RE = /^(\s*)(?:unsafe\s+)?impl\b(?:\s*<[^{]*?>)?\s+(.+?)\s*(?:\bwhere\b.*)?\{?\s*$/;
 const RS_MACRO_RE = /^(\s*)macro_rules!\s*([A-Za-z_]\w*)/;
 
+// 바로 위에 붙은 속성 줄에 #[cfg(test)] 가 있는지 봅니다.
+function hasCfgTest(lines, i) {
+    for (let j = i - 1; j >= 0; j--) {
+        const t = lines[j].trim();
+        if (!t.startsWith('#[') && !t.startsWith('//')) return false;
+        if (/^#\[cfg\(.*\btest\b/.test(t) && !/not\(\s*test\s*\)/.test(t)) return true;
+    }
+    return false;
+}
+
 // 들여쓰기 4칸 이하만 잡아서, impl 블록 안의 메서드까지만 포함합니다.
+// #[cfg(test)] mod tests { … } 는 모듈 이름만 남기고 안의 시험 함수는 넣지 않습니다.
+// (시험 이름이 선언 목록의 상한을 채워서 실제 선언이 밀려나는 것을 막기 위해서입니다)
 function rustSymbols(lines) {
     const symbols = [];
+    let inTestMod = false;
     lines.forEach((line, i) => {
+        if (inTestMod) {
+            if (line.startsWith('}')) inTestMod = false; // 들여쓰기 없는 닫는 중괄호 = 모듈의 끝
+            return;
+        }
         let m = line.match(RS_ITEM_RE);
-        if (m && m[1].length <= 4) return symbols.push({ name: m[3], kind: m[2], line: i + 1 });
+        if (m && m[1].length <= 4) {
+            symbols.push({ name: m[3], kind: m[2], line: i + 1 });
+            if (m[2] === 'mod' && m[1].length === 0 && /\{\s*$/.test(line) && hasCfgTest(lines, i)) inTestMod = true;
+            return;
+        }
         m = line.match(RS_IMPL_RE);
         if (m && m[1].length === 0) return symbols.push({ name: `impl ${m[2].replace(/\s+/g, ' ')}`, kind: 'impl', line: i + 1 });
         m = line.match(RS_MACRO_RE);
         if (m && m[1].length === 0) symbols.push({ name: m[2], kind: 'macro', line: i + 1 });
     });
     return symbols;
+}
+
+// Cargo.toml 에서 [package] 와 [lib] 의 name, path 만 읽습니다.
+function parseCargo(text) {
+    const out = {};
+    let section = '';
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        const sec = line.match(/^\[([^\]]+)\]/);
+        if (sec) { section = sec[1].trim(); continue; }
+        if (section !== 'package' && section !== 'lib') continue;
+        const kv = line.match(/^(name|path)\s*=\s*["']([^"']*)["']/);
+        if (kv) out[`${section}.${kv[1]}`] = kv[2];
+    }
+    return out;
+}
+
+/**
+ * 레포 안의 크레이트 표: use 에 쓰는 이름 → { src: 소스 폴더, root: lib.rs }
+ * 이름은 [lib] name, 없으면 [package] name 의 '-' 를 '_' 로 바꾼 것입니다.
+ * @param {{path: string, text: string}[]} files
+ */
+function buildCrateTable(files) {
+    const fileSet = new Set(files.map(f => f.path));
+    const crates = new Map();
+    for (const file of files) {
+        if (!/(^|\/)Cargo\.toml$/.test(file.path)) continue;
+        const cargo = parseCargo(file.text);
+        const name = cargo['lib.name'] ?? cargo['package.name']?.replace(/-/g, '_');
+        if (!name || crates.has(name)) continue;
+        const root = path.posix.normalize(path.posix.join(path.posix.dirname(file.path), cargo['lib.path'] ?? 'src/lib.rs'));
+        if (fileSet.has(root)) crates.set(name, { src: path.posix.dirname(root), root }); // lib 가 없는 크레이트는 use 할 수 없음
+    }
+    return crates;
 }
 
 // 가장 가까운 Cargo.toml 폴더의 src/ 를 크레이트 루트로 봅니다.
@@ -220,34 +276,107 @@ function rustModuleFile(dir, segments, fileSet) {
     return null;
 }
 
-const RUST_SKIP_CRATES = new Set(['std', 'core', 'alloc', 'self', 'super', 'crate', 'Self']);
+// 하위 모듈이 dir 폴더에 놓이는 모듈 자신의 파일: dir.rs, dir/mod.rs, 크레이트 루트면 lib.rs 또는 main.rs
+function rustOwnerFile(dir, srcDir, fileSet) {
+    const candidates = dir === srcDir ? [`${dir}/lib.rs`, `${dir}/main.rs`] : [`${dir}.rs`, `${dir}/mod.rs`];
+    return candidates.find(c => fileSet.has(c)) ?? null;
+}
 
-function extractRust(rel, text, fileSet) {
+// use a::{b, c::{d, e}, self} → [[a,b], [a,c,d], [a,c,e], [a]]   ('as 별칭'과 '*'는 뗍니다)
+function expandUseTree(tree) {
+    const out = [];
+    const split = (s) => s.split('::').map(x => x.trim()).filter(Boolean);
+    const walk = (prefix, s) => {
+        const open = s.indexOf('{');
+        if (open < 0) {
+            const segs = split(s.trim().replace(/\s+as\s+\w+$/, '')).filter(x => x !== '*');
+            if (prefix.length && segs.length === 1 && segs[0] === 'self') segs.pop();
+            out.push([...prefix, ...segs]);
+            return;
+        }
+        const head = [...prefix, ...split(s.slice(0, open))];
+        const close = s.lastIndexOf('}');
+        const inner = s.slice(open + 1, close < 0 ? s.length : close);
+        let depth = 0;
+        let start = 0;
+        for (let i = 0; i <= inner.length; i++) {
+            const c = inner[i];
+            if (c === '{') depth++;
+            else if (c === '}') depth--;
+            else if (i === inner.length || (c === ',' && depth === 0)) {
+                const part = inner.slice(start, i);
+                start = i + 1;
+                if (part.trim()) walk(head, part);
+            }
+        }
+    };
+    walk([], tree);
+    return out.filter(p => p.length > 0);
+}
+
+const RUST_STD_CRATES = new Set(['std', 'core', 'alloc', 'Self']);
+const RS_USE_RE = /^([ \t]*)(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);/gm;
+
+function extractRust(rel, text, fileSet, context) {
     const lines = text.split(/\r?\n/);
+    const symbols = rustSymbols(lines);
     const imports = new Set();
     const packages = new Set();
-    const srcDir = crateSrcDir(rel, fileSet);
+    const crates = context.crates ?? new Map();
+    const add = (file) => { if (file && file !== rel) imports.add(file); };
 
-    // mod foo;  → 이 파일의 하위 모듈 파일
+    // 통합 시험(tests/), 예제 등 src 밖의 파일은 각자가 크레이트 루트라서 crate:: 를 src 로 잇지 않습니다.
+    const cargoSrc = crateSrcDir(rel, fileSet);
+    const srcDir = cargoSrc && rel.startsWith(`${cargoSrc}/`) ? cargoSrc : null;
+
+    // modDir: 이 파일의 하위 모듈이 놓이는 폴더 (= self::)
     const stem = path.posix.basename(rel, '.rs');
     const modDir = ['mod', 'lib', 'main'].includes(stem) ? path.posix.dirname(rel) : `${path.posix.dirname(rel)}/${stem}`;
+
+    // mod foo;  → 이 파일의 하위 모듈 파일
     for (const m of text.matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;/gm)) {
-        const file = rustModuleFile(modDir, [m[1]], fileSet);
-        if (file) imports.add(file);
+        add(rustModuleFile(modDir, [m[1]], fileSet));
     }
 
-    // use crate::a::b  → 크레이트 안의 파일, use foo::  → 외부 크레이트
-    for (const m of text.matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([A-Za-z_]\w*)((?:::[A-Za-z_]\w*)*)/gm)) {
-        const [, head, rest] = m;
-        if (head === 'crate' && srcDir) {
-            const file = rustModuleFile(srcDir, rest.split('::').filter(Boolean), fileSet);
-            if (file && file !== rel) imports.add(file);
-        } else if (!RUST_SKIP_CRATES.has(head)) {
-            packages.add(head);
+    // 이 파일에서 선언한 이름으로 시작하는 use (use foo::Bar, use Kind::*) 는 외부 크레이트가 아닙니다.
+    const localNames = new Set(symbols.filter(s => ['mod', 'enum', 'struct', 'trait', 'type', 'union'].includes(s.kind)).map(s => s.name));
+
+    for (const m of text.matchAll(RS_USE_RE)) {
+        const indent = m[1].length;
+        const tree = m[2].replace(/\/\/.*$/gm, ''); // 여러 줄 묶음 안의 주석
+        if (!/^[\w:{},*\s#]+$/.test(tree)) continue;
+
+        for (const [head, ...rest] of expandUseTree(tree)) {
+            if (head === 'crate') {
+                // use crate::a::b → 크레이트 안의 파일, 파일로 안 풀리면 루트(lib.rs)에 있는 아이템
+                if (srcDir) add(rustModuleFile(srcDir, rest, fileSet) ?? rustOwnerFile(srcDir, srcDir, fileSet));
+            } else if (head === 'self' || head === 'super') {
+                // 들여쓴 use 는 mod tests { … } 같은 파일 안 모듈의 것이라 super 가 이 파일 자신입니다. 건너뜁니다.
+                if (indent > 0) continue;
+                let dir = modDir;
+                let segs = rest;
+                let valid = true;
+                if (head === 'super') {
+                    for (segs = [head, ...rest]; segs[0] === 'super'; segs = segs.slice(1)) {
+                        if (dir === srcDir || dir === '.') { valid = false; break; } // 크레이트 루트 위로는 못 올라감
+                        dir = path.posix.dirname(dir);
+                    }
+                }
+                if (valid) add(rustModuleFile(dir, segs, fileSet) ?? rustOwnerFile(dir, srcDir, fileSet));
+            } else if (crates.has(head)) {
+                // 워크스페이스의 다른 크레이트. 파일로 안 풀리면 lib.rs 가 다시 내보낸 아이템
+                const crate = crates.get(head);
+                add(rustModuleFile(crate.src, rest, fileSet) ?? crate.root);
+            } else if (localNames.has(head)) {
+                add(rustModuleFile(modDir, [head, ...rest], fileSet));
+            } else if (!RUST_STD_CRATES.has(head) && !/^[A-Z]/.test(head)) {
+                // 대문자로 시작하면 크레이트가 아니라 타입입니다 (use Kind::*)
+                packages.add(head);
+            }
         }
     }
 
-    return { symbols: rustSymbols(lines), imports, packages };
+    return { symbols, imports, packages };
 }
 
 // ── 진입점 ───────────────────────────────────────────────
@@ -256,7 +385,7 @@ function extractRust(rel, text, fileSet) {
  * @param {string} rel 레포 기준 상대 경로 (슬래시)
  * @param {string} text 파일 내용
  * @param {Set<string>} fileSet 레포의 전체 대상 파일 경로 (import 해석용)
- * @param {{aliases: {pattern: string, targets: string[]}[]}} [context] buildResolveContext 결과
+ * @param {{aliases: {pattern: string, targets: string[]}[], crates?: Map<string, {src: string, root: string}>}} [context] buildResolveContext 결과
  */
 export function extractFacts(rel, text, fileSet, context = { aliases: [] }) {
     const lineCount = text === '' ? 0 : text.split(/\r?\n/).length - (/\r?\n$/.test(text) ? 1 : 0);
@@ -265,7 +394,7 @@ export function extractFacts(rel, text, fileSet, context = { aliases: [] }) {
     let parts = null;
     if (JS_EXT.includes(ext)) parts = extractJs(rel, text, fileSet, context);
     else if (ext === '.vue') parts = extractVue(rel, text, fileSet, context);
-    else if (ext === '.rs') parts = extractRust(rel, text, fileSet);
+    else if (ext === '.rs') parts = extractRust(rel, text, fileSet, context);
 
     if (!parts) return { lines: lineCount, symbols: [], imports: [], packages: [] };
     return {

@@ -40,6 +40,7 @@ indexer build . --facts-only
 - **추출하는 정보:** 줄 수, 최상위 선언(이름, 종류, 줄 번호), 레포 안에서 가져다 쓰는 파일, 외부 패키지 목록입니다. JS/TS/Vue/Rust만 지원하고, 다른 파일은 줄 수만 기록합니다.
 - **정규식 기반입니다.** 놓치는 선언은 있을 수 있지만, 기록된 심볼은 실제로 그 줄에 있습니다.
 - **별칭 import:** `@shared/*` 같은 별칭은 레포의 `tsconfig*.json`/`jsconfig*.json`에 있는 `compilerOptions.paths`를 읽어 실제 파일로 연결합니다. 거기 없는 `@/`, `~/`(Nuxt 등)는 상위 폴더와 `src/`를 차례로 시도해 추정합니다.
+- **Rust의 `use`:** `crate::`, `super::`, `self::`, 중괄호 묶음(`use crate::{a, b}`)을 파일로 연결합니다. 레포 안의 다른 크레이트(`use gt_core::...`)는 각 `Cargo.toml`의 `[lib] name`(없으면 `[package] name`의 `-`를 `_`로 바꾼 이름)으로 찾아 그 크레이트의 파일로 연결하고, 외부 패키지 목록에는 넣지 않습니다. `#[cfg(test)] mod tests { … }` 안의 시험 함수는 선언 목록에 넣지 않습니다.
 
 ### 모델이 쓰는 요약 (summary)
 
