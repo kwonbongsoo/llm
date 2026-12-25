@@ -72,7 +72,7 @@ function runOne(outDir, { arm, question, rep }) {
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 function report(outDir) {
-    const tracked = listTrackedFiles(repo);
+    const names = [...new Set(listTrackedFiles(repo).map(p => path.posix.basename(p)))];
     const groups = new Map();
     for (const f of fs.readdirSync(outDir)) {
         const m = f.match(/^(.+)\.(none|index|serena|serena-index)\.(\d+)\.json$/);
@@ -82,8 +82,9 @@ function report(outDir) {
         const s = file && analyzeSession(file);
         const indexCalls = s ? [...s.tools].filter(([n]) => INDEX_TOOLS.includes(n)).reduce((n, [, t]) => n + t.calls, 0) : 0;
         const answer = r.result ?? '';
-        // 답이 언급한 실제 파일 수. 품질의 대략적인 신호일 뿐이므로 답은 직접 읽어 확인해야 합니다.
-        const cited = tracked.filter(p => answer.includes(p) || answer.includes(p.split('/').slice(-2).join('/'))).length;
+        // 답이 언급한 실제 파일 이름 수. (답마다 경로를 줄여 적는 정도가 달라 파일 이름으로 셉니다)
+        // 품질의 대략적인 신호일 뿐이므로 답은 직접 읽어 확인해야 합니다.
+        const cited = names.filter(n => answer.includes(n)).length;
         const key = `${m[1]}|${m[2]}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push({ cost: r.total_cost_usd, min: r.duration_ms / 60000, files: s ? s.readFiles.size : 0, sub: s?.subagentFiles ?? 0, indexCalls, cited, ok: r.subtype === 'success' });
