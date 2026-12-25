@@ -54,7 +54,9 @@ GITHUB_TOKEN=
 | `SESSION_MIN_CHARS` (400) | 새 답변이 이보다 적으면 정리하지 않고 다음 대화와 함께 처리 |
 | `INDEX_FILE_MAX_CHARS` (200000) | 코드 인덱서: 파일이 이보다 길면 앞부분만 보고 요약하고, 주의할 점에 그 사실을 적음 |
 | `INDEX_MAX_TOKENS` (600) | 코드 인덱서: 파일·폴더 요약 1회 최대 출력 토큰 |
-| `INDEX_PROMPT_VERSION` (v2) | 코드 인덱서: 요약 프롬프트를 바꿨을 때 올리면 전체를 다시 요약 |
+| `INDEX_REFRESH_MINUTES` (10) | 코드 인덱서: 위키 서버가 밀린 요약을 확인하는 간격(분). 0이면 끔 |
+| `INDEX_REFRESH_MAX_FILES` (100) | 코드 인덱서: 밀린 파일이 이보다 많으면 자동으로 요약하지 않음 |
+| `INDEX_PROMPT_VERSION` (v3) | 코드 인덱서: 요약 프롬프트를 바꿨을 때 올리면 전체를 다시 요약 |
 
 ## 3단계 — 설치 및 실행
 

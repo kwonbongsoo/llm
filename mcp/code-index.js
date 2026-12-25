@@ -11,14 +11,16 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { z } from 'zod';
 import * as store from '../indexer/store.js';
+import { checkFreshness } from '../indexer/freshness.js';
 import { scoreFieldsBalanced, splitTerms } from './score.js';
 
 const ROLE_MAX_CHARS = 160;     // 목록에 보여줄 역할 길이
 const DIR_MAX_ITEMS = 60;       // get_dir_summary 에 보여줄 최대 항목 수
 const FILE_MAX_SYMBOLS = 60;    // get_file_summary 에 보여줄 최대 심볼 수
 const ROOTS_TIMEOUT_MS = 2000;
+const STALE_MAX_NAMES = 5;      // 바뀐 파일 경고에 이름을 적을 최대 개수
 // 테스트 파일 (기능을 찾을 때는 대개 원본이 목적이므로 검색 순위를 낮춥니다)
-const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec|testkit)\.[^/]+$|_test\.(go|rs|py)$/;
+export const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec|testkit)\.[^/]+$|_test\.(go|rs|py)$/;
 // 동작(로직)이 없는 보조 파일: 타입 정의, 스타일, 데이터, 문서
 const SUPPORT_FILE = /(^|\/)(types?|typings|mocks?|__mocks__|fixtures?)\/|\.d\.ts$|\.(css|scss|sass|less|json|md|ya?ml|svg)$/i;
 
@@ -74,11 +76,20 @@ function statusLine(root) {
     return parts.length ? `(${parts.join(', ')})` : '';
 }
 
+/** 인덱싱 뒤 바뀐 파일 경고. 없으면 빈 문자열. */
+function staleLine({ changed, added, removed }) {
+    const counts = [['바뀐', changed], ['새', added], ['없어진', removed]].filter(([, l]) => l.length).map(([label, l]) => `${label} 파일 ${l.length}개`);
+    if (counts.length === 0) return '';
+    const names = [...changed, ...added, ...removed];
+    const more = names.length > STALE_MAX_NAMES ? ` ...외 ${names.length - STALE_MAX_NAMES}개` : '';
+    return `⚠ 마지막 인덱싱 뒤 ${counts.join(', ')}: ${names.slice(0, STALE_MAX_NAMES).join(', ')}${more}. 이 파일들은 원본을 확인하세요.`;
+}
+
 export function getOverview(root) {
     const overview = store.readOverview(root);
     const status = statusLine(root);
     if (!overview) return `아직 개요가 없습니다. ${status}\n레포에서 \`indexer build .\`을 실행하세요.`;
-    return `${overview.trim()}\n\n${status}`.trim();
+    return [overview.trim(), status, staleLine(checkFreshness(root))].filter(Boolean).join('\n\n');
 }
 
 export function getDirSummary(root, dirPath) {
@@ -150,12 +161,9 @@ export function getFileSummary(root, filePath) {
 }
 
 // 경로 > 심볼 이름 = 키워드 > 역할 순으로 가중치
-export function searchIndex(root, query, limit = 5) {
+export function rankIndex(list, query, limit = 5) {
     const terms = splitTerms(query);
-    if (terms.length === 0) return { text: '검색어가 비어 있습니다.', isError: true };
-
-    const list = store.readSearchList(root);
-    const results = list
+    return list
         .map(e => {
             const score = scoreFieldsBalanced([
                 { text: e.path.toLowerCase(), weight: 6 },
@@ -172,18 +180,30 @@ export function searchIndex(root, query, limit = 5) {
         .sort((a, b) => b.score - a.score || a.e.path.localeCompare(b.e.path))
         // 항목이 하나뿐인 폴더는 그 항목과 설명이 같으므로, 이미 나온 설명과 같은 폴더는 뺍니다.
         .filter((r, i, all) => r.e.type === 'file' || !r.e.role || !all.slice(0, i).some(p => p.e.role === r.e.role))
-        .slice(0, limit);
+        .slice(0, limit)
+        .map(r => r.e);
+}
+
+export function searchIndex(root, query, limit = 5) {
+    const terms = splitTerms(query);
+    if (terms.length === 0) return { text: '검색어가 비어 있습니다.', isError: true };
+
+    const list = store.readSearchList(root);
+    const results = rankIndex(list, query, limit);
+    const fresh = checkFreshness(root, list);
+    const stale = staleLine(fresh);
+    const mark = (e) => (fresh.changed.includes(e.path) ? ' (⚠ 인덱싱 뒤 바뀜)' : fresh.removed.includes(e.path) ? ' (⚠ 없어진 파일)' : e.summary_stale ? ' (설명은 이전 버전 기준)' : '');
 
     const fileCount = list.filter(e => e.type === 'file').length;
     if (results.length === 0) {
-        return { text: `"${query}"에 맞는 항목이 없습니다 (파일 ${fileCount}개). 다른 단어(한글/영어, 함수 이름)로 다시 찾거나 get_overview로 구조를 보세요.` };
+        return { text: `"${query}"에 맞는 항목이 없습니다 (파일 ${fileCount}개). 다른 단어(한글/영어, 함수 이름)로 다시 찾거나 get_overview로 구조를 보세요.${stale ? `\n\n${stale}` : ''}` };
     }
 
-    const lines = results.map(({ e }, i) => {
+    const lines = results.map((e, i) => {
         const matched = e.symbols.filter(s => terms.some(t => s.toLowerCase().includes(t))).slice(0, 5);
-        return `${i + 1}. ${e.path}${e.type === 'dir' ? '/' : ''}\n   ${shortRole(e.role)}${matched.length ? `\n   맞은 심볼: ${matched.join(', ')}` : ''}`;
+        return `${i + 1}. ${e.path}${e.type === 'dir' ? '/' : ''}${mark(e)}\n   ${shortRole(e.role)}${matched.length ? `\n   맞은 심볼: ${matched.join(', ')}` : ''}`;
     });
-    return { text: `검색 결과 ${results.length}개 (파일 ${fileCount}개 중)\n\n${lines.join('\n\n')}` };
+    return { text: `검색 결과 ${results.length}개 (파일 ${fileCount}개 중)\n\n${lines.join('\n\n')}${stale ? `\n\n${stale}` : ''}` };
 }
 
 // ── MCP 툴 등록 ──────────────────────────────────────────

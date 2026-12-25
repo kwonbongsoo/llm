@@ -36,4 +36,6 @@ export const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
 // 코드 인덱서 설정
 export const INDEX_FILE_MAX_CHARS = Number(process.env.INDEX_FILE_MAX_CHARS) || 200000; // 넘으면 앞부분만 요약
 export const INDEX_MAX_TOKENS = Number(process.env.INDEX_MAX_TOKENS) || 600;            // 요약 1회 최대 출력 토큰
+export const INDEX_REFRESH_MINUTES = Number(process.env.INDEX_REFRESH_MINUTES || 10);       // 등록된 레포의 밀린 요약을 확인하는 간격 (0이면 끔)
+export const INDEX_REFRESH_MAX_FILES = Number(process.env.INDEX_REFRESH_MAX_FILES || 100);  // 밀린 파일이 이보다 많으면 자동으로 요약하지 않음
 export const INDEX_PROMPT_VERSION = process.env.INDEX_PROMPT_VERSION || 'v3';           // 바꾸면 전체 재요약 대상 (v2: 키워드에 심볼 이름 대신 동의어, v3: 문법으로 한자와 일본어 차단)

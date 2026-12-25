@@ -4,21 +4,33 @@
 //     레포를 인덱싱합니다. 바뀐 파일만 다시 처리하므로, 처음 실행이 곧 전체 인덱싱이고
 //     중간에 끊겨도 다시 실행하면 이어서 진행합니다.
 //     --facts-only : 모델 없이 코드에서 뽑는 정보(facts)만 갱신합니다.
+//   indexer hook install|remove [repo]
+//     커밋, 병합, 체크아웃 뒤에 facts를 자동으로 갱신하는 git 훅을 넣거나 뺍니다 (hooks.js).
+//   indexer eval [질문 파일] [-v] [--save]
+//     정답을 아는 질문으로 검색 순위를 평가합니다 (eval.js).
 //   indexer measure ...
 //     Claude Code 세션 기록에서 토큰 사용량과 도구 사용을 합산합니다 (measure.js).
 //
 // 순서: 파일 수집 → facts 추출 → 파일 요약 → 디렉터리 요약 → 개요 → search.json, meta.json
 import path from 'path';
-import { collectFiles } from './collect.js';
+import { collectFiles, listTrackedFiles } from './collect.js';
 import { extractFacts, buildResolveContext } from './extract.js';
 import { checkModelServer, summarizeFile, summarizeDir, writeOverviewText, ModelUnavailableError } from './summarize.js';
 import { resolveTranscript, listSessions, analyzeSession, formatReport } from './measure.js';
+import { installHooks, removeHooks } from './hooks.js';
+import { runEval } from './eval.js';
 import * as store from './store.js';
 import { LLM_MODEL, INDEX_PROMPT_VERSION } from '../config/env.js';
 
 const USAGE = `사용법:
   indexer build [repo] [--facts-only]   레포를 인덱싱합니다 (기본: 현재 폴더)
     --facts-only   모델 없이 코드에서 뽑는 정보만 갱신
+  indexer hook install [repo]           커밋·병합·체크아웃 뒤 facts를 자동 갱신하는 git 훅 등록
+  indexer hook remove [repo]            등록한 훅 제거
+  indexer eval [질문 파일] [-v] [--save]
+                                        정답을 아는 질문으로 검색 순위 평가 (기본: eval/search-cases.json)
+    -v         1위로 찾은 질문도 표시
+    --save     이번 결과를 비교 기준으로 저장
   indexer measure --list [repo]         이 레포에서 연 Claude Code 세션 목록 (최근 순)
   indexer measure <세션> [세션2] [--files]
                                         세션의 토큰 사용량과 도구 사용을 합산합니다.
@@ -160,7 +172,7 @@ async function summarizeDirs(root, records, canUseModel) {
     const tree = buildTree([...records.keys()]);
     const dirs = [...tree.keys()].filter(d => d !== '.')
         .sort((a, b) => b.split('/').length - a.split('/').length || a.localeCompare(b)); // 깊은 폴더부터
-    const result = { done: 0, skipped: 0, failed: 0, interrupted: false };
+    const result = { done: 0, skipped: 0, failed: 0, pending: 0, interrupted: false };
 
     // 없어진 폴더의 요약을 지웁니다.
     for (const rel of store.listDirRecordPaths(root)) if (!tree.has(rel)) store.removeDirRecord(root, rel);
@@ -177,12 +189,13 @@ async function summarizeDirs(root, records, canUseModel) {
             // 항목이 하나뿐인 폴더는 모델 없이 그 항목의 요약을 그대로 씁니다.
             summary = { role: children[0].role, keywords: children[0].keywords };
         } else {
-            if (!canUseModel || result.interrupted) continue;
+            if (!canUseModel || result.interrupted) { result.pending++; continue; }
             try {
                 summary = await summarizeDir(dir, children);
             } catch (err) {
-                if (err instanceof ModelUnavailableError) { result.interrupted = true; continue; }
+                if (err instanceof ModelUnavailableError) { result.interrupted = true; result.pending++; continue; }
                 result.failed++;
+                result.pending++;
                 log(`폴더 요약 실패 ${dir}/: ${err.message}`);
                 continue;
             }
@@ -299,6 +312,8 @@ function writeSearchList(root, records, tree) {
             role: r.summary?.role ?? null,
             keywords: r.summary?.keywords ?? [],
             symbols: r.facts.symbols.map(s => s.name),
+            hash: r.hash, // 인덱싱 뒤 바뀐 파일을 찾는 데 씁니다 (freshness.js)
+            ...(r.summary && r.summary_hash !== r.hash ? { summary_stale: true } : {}),
             imports: r.facts.imports, // 조회 때 "이 파일을 가져다 쓰는 파일"을 계산하는 데 씁니다
         })),
     ];
@@ -307,10 +322,18 @@ function writeSearchList(root, records, tree) {
 
 // ── build ────────────────────────────────────────────────
 
-async function build(repoArg = '.', { factsOnly = false } = {}) {
+async function build(repoArg = '.', options = {}) {
     const root = path.resolve(repoArg);
+    listTrackedFiles(root); // git 저장소가 아니면 .index/ 를 만들기 전에 멈춥니다
+    const release = store.acquireBuildLock(root);
+    if (!release) { log(`이미 다른 인덱싱이 진행 중이라 건너뜁니다: ${root}`); return; }
+    try { await buildLocked(root, options); } finally { release(); }
+}
+
+async function buildLocked(root, { factsOnly = false } = {}) {
     const config = store.readConfig(root);
     const startedAt = Date.now();
+    const factsAt = now(); // 파일을 읽기 전 시각이어야, 읽는 도중 바뀐 파일도 "바뀜"으로 잡힙니다
 
     const { files, skipped } = collectFiles(root, Array.isArray(config.exclude) ? config.exclude : []);
     log(root);
@@ -322,6 +345,10 @@ async function build(repoArg = '.', { factsOnly = false } = {}) {
 
     const { records, counts } = updateFacts(root, files);
     log(`새 파일 ${counts.added}, 바뀐 파일 ${counts.changed}, 그대로 ${counts.unchanged}, 지움 ${counts.removed}`);
+
+    // 요약이 끝나기 전에도 조회 툴이 새 선언과 줄 번호를 볼 수 있도록 검색 목록을 먼저 갱신합니다.
+    writeSearchList(root, records, buildTree([...records.keys()]));
+    store.writeMeta(root, { ...store.readMeta(root), facts_at: factsAt });
 
     let canUseModel = !factsOnly;
     if (canUseModel && !(await checkModelServer())) {
@@ -357,6 +384,8 @@ async function build(repoArg = '.', { factsOnly = false } = {}) {
         prompt_version: INDEX_PROMPT_VERSION,
         file_count: records.size,
         pending_summary_count: pending,
+        pending_dir_count: dirs.pending,
+        overview_pending: ['skipped', 'interrupted', 'failed'].includes(overview),
     });
 
     log(`끝 (${formatDuration(Date.now() - startedAt)}). 요약이 남은 파일 ${pending}개${failed ? `, 실패 ${failed}개` : ''}`);
@@ -385,10 +414,13 @@ function measure(args, flags) {
 }
 
 const [command, ...rest] = process.argv.slice(2);
-const flags = new Set(rest.filter(a => a.startsWith('--')));
-const args = rest.filter(a => !a.startsWith('--'));
+const flags = new Set(rest.filter(a => a.startsWith('-')));
+const args = rest.filter(a => !a.startsWith('-'));
 try {
     if (command === 'build') await build(args[0], { factsOnly: flags.has('--facts-only') });
+    else if (command === 'hook' && args[0] === 'install') installHooks(args[1] ?? '.', log);
+    else if (command === 'hook' && args[0] === 'remove') removeHooks(args[1] ?? '.', log);
+    else if (command === 'eval') runEval(args[0], { verbose: flags.has('-v'), save: flags.has('--save') });
     else if (command === 'measure') measure(args, flags);
     else { console.log(USAGE); process.exitCode = command ? 1 : 0; }
 } catch (err) {

@@ -8,6 +8,7 @@
 //   .index/dirs/<path>.json     디렉터리 요약
 //   .index/search.json          검색용 축약본
 //   .index/meta.json            마지막 실행 정보
+//   .index/build.lock           인덱싱 중인 프로세스 ID (동시 실행 방지)
 //   .index/config.json          (선택, 사용자가 작성) 추가 제외 패턴 등
 //
 // 파일 요약의 hash는 facts를 뽑은 시점의 원본 해시, summary_hash는 summary를 쓴 시점의 원본 해시입니다.
@@ -132,6 +133,34 @@ export const writeSearchList = (root, list) => writeJson(indexPath(root, 'search
 
 export const readMeta = (root) => readJson(indexPath(root, 'meta.json'), {});
 export const writeMeta = (root, meta) => writeJson(indexPath(root, 'meta.json'), meta);
+
+/**
+ * 인덱싱을 한 번에 하나만 돌리기 위한 잠금. 이미 다른 프로세스가 인덱싱 중이면 null, 아니면 잠금을 푸는 함수.
+ * 강제 종료로 남은 잠금은 그 프로세스가 없으면 무시합니다.
+ */
+export function acquireBuildLock(root) {
+    const file = indexPath(root, 'build.lock');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
+            return () => fs.rmSync(file, { force: true });
+        } catch (err) {
+            if (err.code !== 'EEXIST') throw err;
+            if (isLocked(root)) return null;
+            fs.rmSync(file, { force: true });
+        }
+    }
+    return null;
+}
+
+/** 살아 있는 프로세스가 인덱싱 중인지 */
+export function isLocked(root) {
+    let pid;
+    try { pid = Number(fs.readFileSync(indexPath(root, 'build.lock'), 'utf-8')); } catch { return false; }
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+}
 
 /** 사용자가 작성하는 설정. { exclude: ["glob", ...] } */
 export const readConfig = (root) => readJson(indexPath(root, 'config.json'), {});
