@@ -75,7 +75,7 @@ export function runEval(casesFile = DEFAULT_CASES, { verbose = false, save = fal
     if (Object.keys(baseline).length) console.log(`\n저장한 기준과 비교: ${changes.length ? `\n${changes.join('\n')}` : '달라진 순위 없음'}`);
     if (save) {
         fs.mkdirSync(path.dirname(BASELINE), { recursive: true });
-        fs.writeFileSync(BASELINE, `${JSON.stringify(current, null, 2)}\n`, 'utf-8');
+        fs.writeFileSync(BASELINE, `${JSON.stringify({ ...baseline, ...current }, null, 2)}\n`, 'utf-8');
         console.log(`\n비교 기준으로 저장: ${BASELINE}`);
     }
 }
