@@ -217,7 +217,7 @@ indexer eval           # 1위로 못 찾은 질문, 그룹별 결과, 저장한 
 indexer eval --save    # 이번 결과를 비교 기준으로 저장 (data/eval-baseline.json)
 ```
 
-질문은 `eval/search-cases.json`에 있습니다. `tuned`는 순위를 조정할 때 본 질문, `held-out`은 따로 둔 질문이므로 조정은 `tuned`만 보고 합니다. 인덱스가 없는 레포의 질문은 건너뜁니다. import 연결, 어긋남 감지, 훅은 `npm test`로 확인합니다.
+질문은 `eval/search-cases.json`에 있습니다. 비공개 레포의 질문은 git에서 제외되는 `data/`에 두고 `indexer eval data/<파일>.json`, `node eval/bench.js --file data/<파일>.json`처럼 넘깁니다. `tuned`는 순위를 조정할 때 본 질문, `held-out`은 따로 둔 질문이므로 조정은 `tuned`만 보고 합니다. 인덱스가 없는 레포의 질문은 건너뜁니다. import 연결, 어긋남 감지, 훅은 `npm test`로 확인합니다.
 
 ## 남은 작업
 

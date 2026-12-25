@@ -1,6 +1,7 @@
 // 같은 질문을 구성별로 여러 번 돌려 비용과 탐색량을 비교합니다. (Claude 사용량이 실제로 나갑니다)
 //   node eval/bench.js --arms none,index --reps 3 [--questions speed,failure] [--model sonnet] [--budget 10] [--jobs 3]
 //   node eval/bench.js --report <결과 폴더>     돌리지 않고 표만 다시 출력
+//   --file <질문 파일>   다른 레포의 질문을 쓸 때 (기본: eval/bench-questions.json). --report 때도 같이 줍니다
 //
 // 구성: none(MCP 없음) / index(코드 인덱스) / serena / serena-index
 // 모든 구성에서 셸, 수정, 웹 도구를 막습니다. 실행 하나의 결과는 data/bench/<시각>/ 에 저장하고, 있는 결과는 다시 돌리지 않습니다.
@@ -13,7 +14,7 @@ import { listTrackedFiles } from '../indexer/collect.js';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i < 0 ? fallback : args[i + 1]; };
-const { repo, questions } = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'eval', 'bench-questions.json'), 'utf-8'));
+const { repo, questions } = JSON.parse(fs.readFileSync(opt('file', path.join(PROJECT_ROOT, 'eval', 'bench-questions.json')), 'utf-8'));
 
 const INDEX_TOOLS = ['get_overview', 'search_index', 'get_dir_summary', 'get_file_summary'].map(t => `mcp__wiki__${t}`);
 const SERENA_TOOLS = ['find_symbol', 'get_symbols_overview', 'find_referencing_symbols', 'search_for_pattern', 'find_file', 'list_dir', 'read_file'].map(t => `mcp__serena__${t}`);
