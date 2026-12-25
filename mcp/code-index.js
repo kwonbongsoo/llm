@@ -20,7 +20,7 @@ const FILE_MAX_SYMBOLS = 60;    // get_file_summary 에 보여줄 최대 심볼 
 const ROOTS_TIMEOUT_MS = 2000;
 const STALE_MAX_NAMES = 5;      // 바뀐 파일 경고에 이름을 적을 최대 개수
 // 테스트 파일 (기능을 찾을 때는 대개 원본이 목적이므로 검색 순위를 낮춥니다)
-export const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec|testkit)\.[^/]+$|_test\.(go|rs|py)$/;
+export const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec|testkit)\.[^/]+$|_test\.(go|rs|py)$|(^|\/)tests?\.rs$/;
 // 동작(로직)이 없는 보조 파일: 타입 정의, 스타일, 데이터, 문서
 const SUPPORT_FILE = /(^|\/)(types?|typings|mocks?|__mocks__|fixtures?)\/|\.d\.ts$|\.(css|scss|sass|less|json|md|ya?ml|svg)$/i;
 

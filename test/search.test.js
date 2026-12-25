@@ -25,6 +25,12 @@ test('테스트 파일과 타입 정의는 구현 파일보다 아래', () => {
         ['login.ts', 'types/login.ts', 'login.test.ts']);
 });
 
+test('Rust의 tests.rs는 테스트 파일로 봄', () => {
+    const kw = { keywords: ['이어받기'] };
+    assert.deepEqual(paths([entry('src/download/tests.rs', kw), entry('src/download.rs', kw), entry('src/contests.rs', kw)], '이어받기'),
+        ['src/contests.rs', 'src/download.rs', 'src/download/tests.rs']);
+});
+
 test('맞는 것이 없으면 빈 목록', () => assert.deepEqual(paths([entry('a.ts')], '없는말'), []));
 
 test('평가: 폴더와 테스트 파일은 정답으로 치지 않음', () => {
